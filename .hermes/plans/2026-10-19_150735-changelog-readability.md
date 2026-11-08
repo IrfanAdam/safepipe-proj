@@ -337,3 +337,12 @@
 **Verify:** build green; commit with `[plan:2026-10-19_150735-changelog-readability.md#phase-12]`; close with `✓ done` + sha.
 
 **Eval · 2026-10-25 (owner, revised ×4):** counts are reviews-first with a no-zero fallback — gate-eval rows when present; else the day's commit activity counts as one review session (commits render as a single Day group, so the group count is 1, never raw fixup volume); revision rows only as the last resort. Accordion mirrors it: evals, else commit-days, else revs. Same eval also fixes triage: `unlinked()` now matches the way `hits()` matches (synthesized per-section `{#task-N}` tokens), clearing 87 false orphans; the one genuinely trailer-less commit (`8063944`, calendar weekday column) is retro-mapped via `src/ds/plan-retro.json` to the changelog plan Task 3 that owns the calendar graph.
+
+### Task 17: Panels flush-left, explicit day collapse {#phase-13}
+
+**Objective:** Commits/Evals panel labels + day carets start at the container edge — panel timeline loses its left margin/padding + spine, day dots, eval rings and iter branch indents go to zero, and closed-state hiding becomes explicit CSS after a headless probe showed bare `<details>` not collapsing there. Day groups were already collapsible with left carets; this pass only removes the indent. Rail/triage timelines keep their spine.
+
+**Files:**
+- Modify: `src/changelog/changelog-drawer.css` (flush-left panel overrides + explicit `:not([open])` hiding, additive only)
+
+**Verify:** headless drawer probe — panel title, day summary and items share one left edge with zero padding; shut day group measures h=0; build green; commit with `[plan:2026-10-19_150735-changelog-readability.md#phase-13]`; close with `✓ done` + sha.

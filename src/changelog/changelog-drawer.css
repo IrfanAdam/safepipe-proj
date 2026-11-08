@@ -281,3 +281,12 @@ button.ds-due-status{background:none;border:0;padding:0;text-align:left;cursor:p
   .ds-rail-head .ds-rail-plan{white-space:normal;overflow:visible;text-overflow:clip}
   .ds-rail-toolbar [data-mback],.ds-drawer-toolbar [data-mback]{min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;padding:0 var(--cl-9)}
 }
+/* Flush-left Commits/Evals panels: labels + day carets start at the
+   container edge — no spine, no dots, no rings, no indent. */
+.ds-panel > .ds-timeline{margin-left:0;padding-left:0;border-left:none}
+.ds-panel .ds-timeline-date::before{content:none}
+.ds-panel .ds-timeline-item--eval::before{content:none}
+.ds-panel .ds-timeline-item--iter{margin-left:0;border-left:none;padding-left:0}
+/* Explicit closed-state hiding: never depend on UA details internals alone. */
+.ds-timeline-group:not([open]) > .ds-timeline-items{display:none}
+.ds-panel:not([open]) > .ds-timeline{display:none}
