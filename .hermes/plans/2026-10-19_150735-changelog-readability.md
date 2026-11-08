@@ -348,3 +348,12 @@
 **Verify:** headless drawer probe — panel title, day summary and items share one left edge with zero padding; shut day group measures h=0; build green; commit with `[plan:2026-10-19_150735-changelog-readability.md#phase-13]`; close with `✓ done` + sha.
 
 *Shipped in 09c8ad0 · Task 17 · phase-13.*
+
+### Task 18: Panels round 2 — spine + dots back, commit dots, caret gap {#phase-14}
+
+**Objective:** Round 1 over-stripped the timeline: the spine + day dots that connected the days disappeared with the flush pass. Restored (labels stay flush, days stay collapsible): day summary gap widens for caret breathing room, the panel timeline gets its spine + padding back, eval rings/iter branches return, and every commit row gains a hollow muted dot on the spine at commit indent. Closed-state hiding stays explicit.
+
+**Files:**
+- Modify: `src/changelog/changelog-drawer.css` (restore spine/markers/branches, day gap, commit dots — additive only)
+
+**Verify:** headless drawer probe — spine paints, day + commit dots ride it, labels flush; build green; commit with `[plan:2026-10-19_150735-changelog-readability.md#phase-14]`; close with `✓ done` + sha.
