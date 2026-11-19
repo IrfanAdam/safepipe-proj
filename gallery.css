@@ -322,3 +322,85 @@ code {
   font-size: var(--sp-text-sm);
   color: var(--sp-text-secondary);
 }
+
+/* ---- ops3d mounts: class-sized so breakpoints can retune them ---- */
+.ops3d-mount { height: clamp(340px, 70vh, 760px); }
+
+#ops3d-ring2-frame {
+  width: 100%;
+  height: clamp(340px, 70vh, 760px);
+  border: 0;
+  background: #0b0c0c;
+  display: block;
+}
+
+/* ---- responsive: nav stacks above stage, chrome tightens ---- */
+@media (max-width: 900px) {
+  .glayout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-spacing-sm);
+    padding: var(--sp-spacing-sm);
+  }
+
+  /* Nav becomes a top accordion instead of a 220px sidebar. */
+  .gnav {
+    position: static;
+    max-height: none;
+    overflow-y: visible;
+  }
+
+  .pad { padding: var(--sp-spacing-md); }
+
+  .ch-hero { font-size: var(--sp-text-xl); }
+
+  /* Wide spec tables scroll horizontally instead of squeezing. */
+  .ch-roles {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .sp-bar-row { flex-wrap: wrap; gap: var(--sp-spacing-sm); }
+
+  .sp-bar-row s { min-width: 72px; }
+
+  .el-card { flex: 1 1 140px; width: auto; max-width: 240px; }
+
+  .ops3d-mount,
+  #ops3d-ring2-frame { height: 62vh; min-height: 300px; }
+
+  /* Satellite crossfade bar docks full-width so it never clips. */
+  .ops3d-specimen .sat-xfade {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    flex-wrap: wrap;
+  }
+
+  .ops3d-specimen .sat-xfade__slider { flex: 1 1 120px; width: auto; }
+}
+
+@media (max-width: 560px) {
+  .gtop { padding: var(--sp-spacing-sm); gap: var(--sp-spacing-sm); }
+
+  .gtop__section {
+    max-width: 40vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .glayout { padding: var(--sp-spacing-sm); }
+
+  .pad { padding: var(--sp-spacing-sm); }
+
+  .specimen { padding: var(--sp-spacing-md); }
+
+  .sw-grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+
+  .rad-box { width: 80px; height: 80px; }
+
+  .ops3d-mount,
+  #ops3d-ring2-frame { height: 60vh; min-height: 280px; }
+}

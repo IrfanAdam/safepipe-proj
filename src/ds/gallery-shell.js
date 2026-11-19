@@ -52,3 +52,13 @@ window.addEventListener("hashchange", () => show(fromHash(), false));
 
 show(fromHash(), false);
 loadDocs();
+
+/* Narrow screens: the nav sits above the stage, so start with only the
+ * active group open — the rest stay collapsible via <details>. `show()`
+ * re-opens the active group on every tab switch. */
+if (window.matchMedia("(max-width: 900px)").matches) {
+  const active = document.querySelector(".gnav__item--active")?.closest("details");
+  document.querySelectorAll(".gnav__group[open]").forEach((d) => {
+    if (d !== active) d.removeAttribute("open");
+  });
+}
