@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-06T16:44:24.843Z",
+  "generated": "2026-12-06T16:45:16.226Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -20,6 +20,15 @@
     "2026-10-19_150735-changelog-readability.md"
   ],
   "commits": [
+    {
+      "sha": "2307b25",
+      "full": "2307b257ce8c74e26ec615aba8bea7c2bbe89da4",
+      "date": "2026-12-06",
+      "time": "22:14",
+      "subject": "chore(ds): sync plan manifest [plan:2026-10-07_130000-safepipe-changelog.md#task-2]",
+      "plan": "2026-10-07_130000-safepipe-changelog.md",
+      "anchor": "task-2"
+    },
     {
       "sha": "8be2eb4",
       "full": "8be2eb4ee64e2e7c1bf575b02977a6b96030dab1",
@@ -7185,7 +7194,5 @@
       "anchor": "phase-4"
     }
   ],
-  "wip": [
-    "public/version.json"
-  ]
+  "wip": []
 }
