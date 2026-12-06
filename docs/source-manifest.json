@@ -49,7 +49,8 @@
         "946 source ways / 9859 source vertices; 74 fully-outside-disc ways dropped, split ways emit one feature per inside run (flagged c:1 when AOI-clamped)",
         "terminal layer carries OSM tags only — no verified facility layout (binding spec §1A: ESIA layout is historical)",
         "no elevation in source; twin drape samples the DEM field at render time"
-      ]
+      ],
+      "audit_2026-12-06": "counts above (872 el / 7721 vtx, 946 source ways / 9859 source vertices) describe the earlier 5-layer install and are kept as that install's record; the current boot asset is 2877 el / 27662 vtx across 13 layers after the OSM completeness rebuild (see that entry). Not a silent correction — the 5-layer numbers stay as history, the dwarfed totals are named here"
     },
     {
       "name": "Phase 02 Task 10 reference board (OSM sweep + public layout facts + shape cards)",
@@ -79,22 +80,28 @@
       "note": "process-osm.mjs rewrites boot+manifest on import — tests now use side-effect-free data-pipe/clip.mjs"
     },
     {
-      "name": "Phase 02 far-context arterials to 25 km (motorway/trunk/primary; 39 ways fetched, 11 installed)",
+      "name": "Phase 02 far-context arterials to 25 km (motorway/trunk/primary; 42 ways on disk, 10 installed)",
       "source": "Overpass API via overpass.kumi.systems; osm_base 2026-05-06T03:25:00Z (mirror stale vs main sweep 2026-10-12); bbox S40.111431 N40.45 W49.25 E49.598884",
       "fetched": "2026-10-12",
       "cache": "scripts/data-pipe/out/osm-far-nw.raw.json",
-      "installed": "public/data/sangachal-vectors.json far_context: 11 feats (M2/Alat legs + Musfiqabad-Sahil R6 to ~27 km, clipped 25 km)",
+      "installed": "public/data/sangachal-vectors.json far_context: 10 feats (M2/Alat legs + Musfiqabad-Sahil R6 to ~27 km, clipped 25 km)",
       "gap": "M1 Baku-Quba motorway (~20 km NW, visible on satellite) has NO OSM geometry in bbox — untagged/sub-arterial; flagged, nothing invented",
-      "license": "ODbL-1.0 © OpenStreetMap contributors"
+      "license": "ODbL-1.0 © OpenStreetMap contributors",
+      "audit_2026-12-06": "measured 2026-12-06: scripts/data-pipe/out/osm-far-nw.raw.json holds 42 ways (42 elements, all ways) and the boot asset's far_context layer holds 10 — the earlier '39 ways fetched, 11 installed' line was stale on both numbers and is replaced here, not silently dropped",
+      "m2_followup": "M2 follow-up (2026-12-06): 16/18 M2-tagged ways are installed; ways 20882043 and 1555018385 lie beyond the 9.85 km twin disc (RING_RADIUS_M - 150 clipping) and are therefore absent from far_context — that is new scope (widen the far ring), not a bug fixed here. M1 Baku-Quba remains 0 ways, flag retained"
     },
     {
       "name": "Elevation triangulation 2026-10-12 (Terrarium live vs SRTM Skadi vs GLO-90; GLO-30 probed-absent)",
       "source": "Terrarium z12 tiles (live field) vs SRTM 1-arcsec HGT via AWS Skadi mirror (USGS public domain) vs Copernicus GLO-90 via Open-Meteo API (free non-commercial, attribute Copernicus + Open-Meteo) — 41x41 grid n=1681 + 72 rim pts + -24m shore transect",
       "scripts": "scripts/data-pipe/elev-common.mjs + elev-fetch.mjs + elev-compare.mjs (node --check clean)",
       "report": "scratch elev-triangulation/elev-report.md (scratch, pruned after 24h idle)",
-      "result": "srtm-terrarium RMSE 2.45m r=0.9995; GLO-90-terrarium RMSE 6.36m; relief ratio 1.005/0.994; shore crossing terrarium 3365m vs srtm 3318m — agreement only, no independent truth; NO DEM SWAP, Terrarium stays live",
+      "result": "41x41 grid n=1681, bilinear (in-twin bicubic, sub-metre): srtm-terrarium RMSE 2.45 m r=0.9995; GLO-90(Open-Meteo)-terrarium RMSE 6.36 m; relief ratio 1.005/0.994 (rim-72 288.6/286.7/267.0 m); shore crossing at -24 m render datum on the site-lat E-W transect (-5000..+10000 m, 250 m step, 61 pts): terrarium 3365 m, srtm 3318 m, openmeteo 3639 m; sea/land agreement vs Terrarium 100.0%/99.9% (srtm), 97.1%/100.0% (GLO-90) on 485 sea / 1196 land pts; deep-water mean (n=473) -27.06 / -29.80 / -27.87 m vs true -28 m; datum ~1-3 m EGM96/EGM2008 — sub-metre bias is not signal; agreement only, no independent truth; NO DEM SWAP, Terrarium stays live",
       "gap": "Copernicus GLO-30 tile Copernicus_DSM_COG_10_N40_00_E049_00_DEM.tif absent from AWS mirror (E043-E050 404); original at https://dataspace.copernicus.eu/ (OAuth) / https://doi.org/10.5270/ESA-c5d3d65",
-      "license": "Mixed — Terrarium blend (stream, never vendored); SRTM public domain; GLO-90 Copernicus terms; stats are ours"
+      "license": "Mixed — Terrarium blend (stream, never vendored); SRTM public domain; GLO-90 Copernicus terms; stats are ours",
+      "method": "41x41 dense grid n=1681 (all three sources 1681/1681 valid, voids→NaN) + 72 rim control points; bilinear sampling here vs bicubic in-twin (sub-metre delta at z12 texel density — stated, not hidden); site-lat E-W transect -5000..+10000 m at 250 m step (61 pts), crossing measured as metres east of the site pin",
+      "relief": "common-valid grid relief terrarium 422.4 m / srtm 424.3 m / GLO-90(Open-Meteo) 420.0 m (ratios 1.005 / 0.994); rim-72 relief 288.6 / 286.7 / 267.0 m",
+      "shoreline": "shore crossing of the -24 m render datum (true Caspian -28 m): terrarium 3365 m, srtm 3318 m, Open-Meteo 3639 m east of the pin on the 61-pt site-lat transect; sea/land agreement vs Terrarium call 100.0%/99.9% (srtm) and 97.1%/100.0% (GLO-90) on 485 sea / 1196 land reference points; deep-water mean (ref < -26 m, n=473) -27.06 / -29.80 / -27.87 m vs true -28 m",
+      "datum_caveat": "Skadi/SRTM ~EGM96, Copernicus-family (GLO-90/Open-Meteo, Terrarium blend components) mix EGM2008/EGM96 — expect ~1-3 m systematic offsets; sub-metre bias is not signal"
     },
     {
       "name": "OSM completeness rebuild 2026-10-12 (Lane A: +landuse/+water/+power/+barriers)",
@@ -108,7 +115,32 @@
       "name": "Source recon 2026-10-12 (Lane C: Cesium / OSM2World / GDAL / PostGIS verdicts)",
       "source": "Docs + environment probes only — no signups, no scraping, no installs",
       "result": "Cesium ion / OSM Buildings / World Terrain: needs-account (stream-only terms); OSM Buildings low marginal value (same OSM upstream). OSM2World: trial-blocked, no JRE on machine — queue JRE + scratch CLI trial when extrusion starts. GDAL/PROJ: brew-installable, disproportionate now. PostGIS: skip, validate.mjs + node tests cover the gates.",
-      "license": "No in-repo consequence (nothing fetched or committed)"
+      "license": "No in-repo consequence (nothing fetched or committed)",
+      "superseded_by": "Geo tooling verdicts 2026-12-06 (three entries below: Cesium token-free / OSM2World scratch trial / GDAL-PROJ-PostGIS NO-GO) — this line is kept as the 2026-10-12 recon record"
+    },
+    {
+      "name": "Cesium token-free verdict 2026-12-06 (CesiumJS engine Apache-2.0, no token vs Cesium ion account + streaming terms — not adopted)",
+      "source": "Official docs + terms review only, 2026-12-06 — no account, no token, no signup, nothing fetched: https://cesium.com/learn/cesiumjs/ref-doc/Ion.html, https://cesium.com/legal/terms (§2.1 account required), https://cesium.com/legal/third-party-terms, https://cesium.com/learn/ion/self-hosted/restApi.html, https://osmbuildings.org/terms/ (effective 2019-04), ion pricing page",
+      "date": "2026-12-06",
+      "license": "CesiumJS engine Apache-2.0 (token-free); Cesium ion content / World Terrain / OSM Buildings: account-bound streaming terms, no storing, vendoring or offline redistribution; OSM Buildings non-commercial access licence (no bulk download) carrying © OpenStreetMap contributors under ODbL for its OSM input",
+      "access": "Without a token: the Apache-2.0 engine only — the default token is 'for evaluation purposes only'; no World Terrain, no OSM Buildings, no ion assets. With a token: those stream under ion ToS, but clips cap at 200 km² and Community gets 10 clips/month — the twin disc is π×9850² = 304.8 km² (bbox 399.1 km²), so one clip cannot cover the site and two cannot be joined",
+      "result": "NO-GO / no dependency, no token, no account. The old Lane C line conflated two products: CesiumJS the engine (Apache-2.0, token-free) and Cesium ion the content service (account + stream-only). Token-free Cesium adds nothing the twin does not already run (Esri drape + live Terrarium + Overpass vectors); the account path is stream-only with no repo consequence — even with a token the output may not be stored or shipped, so it can never become an asset. Investigate/reference only"
+    },
+    {
+      "name": "OSM2World scratch-trial verdict 2026-12-06 (Temurin JDK 21 vendored to scratch; 25 tanks footprint-exact, height-blind — not adopted)",
+      "source": "OSM2World 0.4.0 CLI + Temurin JDK 21.0.13.1+2 (199.8 MB, sha256 verified), both unpacked into scratch only (/Users/irfan/.hermes/cache/scratch/geo-orchestration/task7-osm2world/); one Overpass extract of Sangachal 40.20N 49.48E (ODbL); output glTF/OBJ never committed",
+      "date": "2026-12-06",
+      "license": "Code MIT; bundled style/textures CC0-1.0; glTF/OBJ output ODbL-1.0 (OSM derivative)",
+      "access": "Public downloads, no account; OSM extract via one Overpass query (ODbL). No JRE on the machine — java -version → 'Unable to locate a Java Runtime' and /Library/Java/JavaVirtualMachines is empty (/usr/bin/java is a stub shim) — so the trial ran on a scratch-vendored JDK, no system install",
+      "result": "Trial ran end-to-end, not adopted: setup 8 min wall (6.5 min of it 650 MB of downloads) + 3.3 s conversion. Output is footprint-exact and height-blind — all 25 tank circles extrude to a 7.5 m default prism, so it cannot validate the twin's tank heights (crude shell 20 m, spheres 50 m) and only re-confirms footprints the twin already derived from these same OSM ways: the three 96.5 m crude tanks match CRUDE_TANK.dia bit-for-bit because the twin's seeds ARE those ways (identification, not independent validation). Schematic blockout, ~4/10 as terminal massing — no floating-roof decks, domes, berms, terrain or pipe racks. Premise corrected: no JRE installed; the 2026-10-12 'trial-blocked, no JRE' line is superseded"
+    },
+    {
+      "name": "GDAL/PROJ/PostGIS standing NO-GO 2026-12-06 (absent on machine; validate.mjs + node geo tests stand in)",
+      "source": "Environment re-probe 2026-12-06 22:39-22:42 IST: command -v gdalinfo ogr2ogr gdal_translate gdalwarp psql postgres pg_ctl spatialite (all absent), java -version (no runtime), python osgeo/shapely/pyproj/fiona/geopandas (all absent), /Applications/Postgres.app and /Library/PostgreSQL (absent); brew info read-only, nothing installed",
+      "date": "2026-12-06",
+      "license": "No install, no in-repo consequence. If ever linked: GDAL/PROJ MIT/X11, GEOS LGPL-2.1, PostGIS GPL-2.0-or-later — PostGIS would be the only copyleft addition",
+      "access": "None needed — nothing installed or fetched; brew would pull gdal 3.13.3 with 44 runtime deps (apache-arrow, geos, …)",
+      "result": "NO-GO / standing call: do not install GDAL, PROJ or PostGIS for this project. Re-verified absent on 2026-12-06 (CLI, Python bindings, /Applications/Postgres.app and /Library/PostgreSQL all absent), so the Python GDAL route is closed too, and 44 transitive deps for a file-based ~20x20 km AOI is disproportionate. Standing substitute: validate.mjs cross-checks + node geo tests (521/521 green). Revisit only if the pipeline outgrows file-based validation — real reprojection grids or multi-user spatial queries"
     },
     {
       "name": "DEM-terms (live terrain + comparison elevations: terms, licenses, live-vs-vendored status)",
@@ -118,8 +150,9 @@
       "attribution": "Terrain © AWS Terrain Tiles (Terrarium; SRTM/ETOPO/GMTED sources) — rendered in-app attribution strip (src/ring2/mapbase.js TILE_ATTRIBUTION)",
       "comparisons": "SRTM 1-arcsec HGT via AWS Skadi mirror (https://s3.amazonaws.com/elevation-tiles-prod/skadi/N40/N40E049.hgt.gz) — USGS public domain, cite source, comparison only; Copernicus DEM GLO-90 (2021) via Open-Meteo elevation API (https://api.open-meteo.com/v1/elevation) — free for non-commercial, attribute Copernicus programme + Open-Meteo, DOI 10.5270/ESA-c5d3d65, comparison only",
       "gated_originals": "Copernicus GLO-30 tile Copernicus_DSM_COG_10_N40_00_E049_00_DEM.tif absent from AWS mirror (E043-E050 404); original at https://dataspace.copernicus.eu/ (OAuth) / https://doi.org/10.5270/ESA-c5d3d65. SRTMGL1 original N40E049 at https://earthexplorer.usgs.gov/ (USGS login). Never fetched here — exact files + pages recorded, nothing fabricated",
-      "triangulation": "41x41 grid n=1681 + 72 rim pts + -24m shore transect: srtm-terrarium RMSE 2.45m r=0.9995; GLO-90-terrarium RMSE 6.36m — agreement only, no independent truth; NO DEM SWAP, Terrarium stays live",
-      "code": "src/ring2/field.js (ladder live->srtm->procedural, never silently mislabelled), src/ring2/drape.js (lifts + LOD-gap audit), scripts/data-pipe/elev-common.mjs (LICENSES table) + elev-fetch.mjs + elev-compare.mjs"
+      "triangulation": "41x41 grid n=1681 + 72 rim pts, bilinear here vs bicubic in-twin (sub-metre at z12 texel density); srtm-terrarium RMSE 2.45 m r=0.9995; GLO-90(Open-Meteo)-terrarium RMSE 6.36 m; rim-72 relief 288.57 / 286.74 / 267.00 m (ratios 1.0046 / 0.9944); shore crossing of the -24 m render datum on the site-lat E-W transect (-5000..+10000 m, 250 m step, 61 pts): terrarium 3365 m, srtm 3318 m, Open-Meteo 3639 m; sea/land agreement vs Terrarium 100.0%/99.9% (srtm), 97.1%/100.0% (GLO-90) on 485 sea / 1196 land pts; deep-water mean (n=473) -27.06 / -29.80 / -27.87 m vs true Caspian -28 m — agreement only, no independent truth; NO DEM SWAP, Terrarium stays live",
+      "code": "src/ring2/field.js (ladder live->srtm->procedural, never silently mislabelled), src/ring2/drape.js (lifts + LOD-gap audit), scripts/data-pipe/elev-common.mjs (LICENSES table) + elev-fetch.mjs + elev-compare.mjs",
+      "datum_caveat": "Skadi/SRTM ~EGM96, Copernicus-family (GLO-90/Open-Meteo, Terrarium blend components) mix EGM2008/EGM96 — expect ~1-3 m systematic offsets; sub-metre bias is not signal"
     },
     {
       "name": "Esri-drape (satellite imagery + reference overlay draped under the twin: terms, licenses, live-vs-vendored status)",
