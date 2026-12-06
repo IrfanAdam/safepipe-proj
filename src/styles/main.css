@@ -42,3 +42,6 @@ h2 small,.card h2 small{color:var(--muted);font-weight:500}
 .nlabel{fill:var(--muted);font-size:11px;font-family:var(--font)}
 .foot{color:var(--muted);font-size:12px;margin-top:18px}
 @media(max-width:760px){.grid{grid-template-columns:1fr}.span2{grid-column:span 1}.top{flex-wrap:wrap}}
+/* Rail icon text fallbacks: readable with or without the glyph box styling. */
+.sp-rail-ic{font-size:8px;font-weight:700;line-height:1;text-align:center;font-family:var(--font);letter-spacing:.02em;overflow:hidden}
+.sp-rail-ic.small{font-size:7px}
