@@ -57,6 +57,53 @@ export const CONTOUR_MAJOR_COL = 0xffc46b;
 export const SCHEMATIC_COL = 0x9aa4ad;
 export const SCHEMATIC_EDGE_COL = 0xe8a33d;
 
+/* LIGHT RIG (Phase 01 realism, lane C). Three lights carry the twin: a
+ * hemisphere fill (sky above, warm dust below) for the shape ambient alone
+ * cannot give, a lower ambient floor, and one warm sun that casts the
+ * plant's shadows onto the ground plate. The bases are the single source of
+ * truth for the GATE-3 tone grade — setToneGrade scales all three and never
+ * rewrites a base. Shadow/look numbers live here so the node pins in
+ * tests/ring2-light.test.js read exactly the values the renderer uses.
+ * [plan:2026-10-13_233337-ops3d-twin-work.md#phase-01] */
+export const AMBIENT_COL = 0xc4cacf;
+export const AMBIENT_BASE = 0.55;
+export const SUN_COL = 0xfff1dc;
+export const SUN_BASE = 1.35;
+export const HEMI_SKY_COL = 0xcfd6da;
+export const HEMI_GROUND_COL = 0x2a2622;
+export const HEMI_BASE = 0.35;
+/* Sun direction (same octant/ratio as the old -35/52/22 km sun, pulled to
+ * 11.5 km so the 3 km shadow box sees the whole plant). The shadow camera
+ * sits at the LIGHT position looking at the origin. */
+export const SUN_POS = Object.freeze({ x: -6000, y: 9000, z: 4000 });
+export const SHADOW_MAP_SIZE = 2048;
+export const SHADOW_BOX_M = 3000;
+export const SHADOW_NEAR = 1;
+export const SHADOW_FAR = 30000;
+export const SHADOW_BIAS = -0.0004;
+export const SHADOW_NORMAL_BIAS = 0.6;
+/* Frames to wait for the async massing mount before force-arming the rig
+ * (a missing sidecar must not leave the casters off forever). */
+export const SHADOW_ARM_MAX_FRAMES = 240;
+/* Water material (see buildWater): a real specular sheen instead of a flat
+ * teal fill, still feathered by the per-vertex RGBA shoreline alpha. */
+export const WATER_ROUGHNESS = 0.28;
+export const WATER_METALNESS = 0.12;
+
+/** Shadow role for one scene mesh (node-testable): 'both' casts + receives,
+ * 'receive' only receives, 'none' stays out of the shadow pass entirely.
+ * Unlit material (MeshBasic overlays, labels, masks) is always 'none'.
+ * Paving/road ribbons drape the ground at a few cm and the terrain plate is
+ * the ground itself — casting from them would paint fake black slabs and
+ * self-shadow acne, so they only receive. Water receives the plant's
+ * shadows but never casts (a sea surface must not shadow itself). */
+export function shadowRole({ lit, kind, isWater } = {}) {
+  if (!lit) return 'none';
+  if (isWater) return 'receive';
+  if (kind === 'paving' || kind === 'road' || kind === 'ground') return 'receive';
+  return 'both';
+}
+
 const MINOR_INTERVAL_M = 20;
 const INDEX_EVERY = 5; // every 5th minor line is a numbered index ring
 const GRID_N = 140; // marching-squares grid across the full extent
@@ -73,7 +120,11 @@ const LIFT_WATER = DRAPE_LIFTS.WATER;
 
 /* Defect-fix tuning (verified against mix0/50/100 TOP captures). */
 const WATER_FEATHER_M = 8; // shoreline feather band: alpha ramps 0->full over this depth
-const WATER_MAX_OPACITY = 0.55;
+/* Water base paint alpha. Raised from the old flat 0.55 fill because the
+ * Standard water is lit + specular now: 0.65 lets the sea read as water with
+ * a sheen instead of a translucent teal slab, while the per-vertex shoreline
+ * alpha still feathers it to nothing on land. */
+const WATER_MAX_OPACITY = 0.65;
 const EDGE_FADE_FRAC = 0.10; // outer 10% of the DEM window fades to 0 (no razor edge)
 const PILL_COLLAPSE_RANGE_M = 12000; // above: max 3 pills + count; below: full set
 const MASK_COL = 0x0b0c0c; // page/map background: masked ground reads as vignette, not void
@@ -298,6 +349,12 @@ export function createOverlayTwin(container, opts = {}) {
     throw err;
   }
   renderer.setClearColor(0x000000, 0); // transparent: map shows through
+  /* Shadow pass (lane C): PCFSoft at 2 k so the plant's buildings throw
+   * contact shadows onto the ground plate. Enabled here, once; the
+   * casters/receivers are armed in renderTwin after the async massing
+   * mount, so the flag never depends on mount order. */
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.setPixelRatio(resolvePixelRatio(window.devicePixelRatio ?? 1, PIXEL_RATIO_CAP));
   const canvas = renderer.domElement;
   canvas.style.position = 'absolute';
@@ -318,20 +375,42 @@ export function createOverlayTwin(container, opts = {}) {
   container.appendChild(canvas);
 
   const scene = new THREE.Scene();
-  // Takeover-ground lights (Issue 2): the Lambert twin terrain is the only
-  // lit material in the scene — every overlay is MeshBasicMaterial and
-  // ignores lights. Added to the scene (not the rebuilt group) once.
-  // Base intensities are the single source of truth for the GATE-3 tone
-  // grade (setToneGrade scales both, never rewrites the bases).
-  const AMBIENT_BASE = 0.85;
-  const SUN_BASE = 1.5;
-  const ambLight = new THREE.AmbientLight(0xc4cacf, AMBIENT_BASE);
+  // Takeover-ground lights (Issue 2) + lane-C realism rig: the lit materials
+  // are the Lambert twin terrain, the Standard plant massing and the water;
+  // every overlay is MeshBasicMaterial and ignores lights. Added to the
+  // scene (not the rebuilt group) once. Base intensities are the single
+  // source of truth for the GATE-3 tone grade (setToneGrade scales all
+  // three, never rewrites the bases) and live at module scope so the node
+  // pins read the same numbers.
+  // [plan:2026-10-13_233337-ops3d-twin-work.md#phase-01]
+  const ambLight = new THREE.AmbientLight(AMBIENT_COL, AMBIENT_BASE);
   scene.add(ambLight);
-  const takeSun = new THREE.DirectionalLight(0xfff1dc, SUN_BASE);
-  takeSun.position.set(-35000, 52000, 22000);
+  /* Hemisphere fill: cool sky above, warm dust below. Ambient alone lights
+   * every face equally (flat); this is what separates a roof from a wall
+   * between the sun side and the shadow side. */
+  const hemiLight = new THREE.HemisphereLight(HEMI_SKY_COL, HEMI_GROUND_COL, HEMI_BASE);
+  scene.add(hemiLight);
+  const takeSun = new THREE.DirectionalLight(SUN_COL, SUN_BASE);
+  takeSun.position.set(SUN_POS.x, SUN_POS.y, SUN_POS.z);
+  /* Sun shadow (lane C): ortho box +/-3 km around the plant, 2 k PCFSoft
+   * map, small negative bias + a 0.6 m normal bias to kill acne on the
+   * merged OSM shells. Casters/receivers are armed in renderTwin once the
+   * massing has mounted (armShadows). */
+  takeSun.castShadow = true;
+  takeSun.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+  const sunShadowCam = takeSun.shadow.camera;
+  sunShadowCam.left = -SHADOW_BOX_M;
+  sunShadowCam.right = SHADOW_BOX_M;
+  sunShadowCam.top = SHADOW_BOX_M;
+  sunShadowCam.bottom = -SHADOW_BOX_M;
+  sunShadowCam.near = SHADOW_NEAR;
+  sunShadowCam.far = SHADOW_FAR;
+  sunShadowCam.updateProjectionMatrix();
+  takeSun.shadow.bias = SHADOW_BIAS;
+  takeSun.shadow.normalBias = SHADOW_NORMAL_BIAS;
   scene.add(takeSun);
-  /* GATE-3 TONE GRADE (defect 4, twin side): multiplier on the
-   * takeover-ground lights, driven per frame from the mix band by main.js
+  /* GATE-3 TONE GRADE (defect 4, twin side): multiplier on the twin lights,
+   * driven per frame from the mix band by main.js
    * (sector.js toneGradeForMix: sat-matched at mix 0 -> 1.0 at mix 100, so
    * the photo->twin base swap moves tone smoothly). Scene-level — survives
    * rebuild. Clamped so a bad caller can never black out the twin. */
@@ -344,6 +423,9 @@ export function createOverlayTwin(container, opts = {}) {
     lastTone = n;
     try {
       ambLight.intensity = AMBIENT_BASE * n;
+    } catch { /* grade never breaks the frame */ }
+    try {
+      hemiLight.intensity = HEMI_BASE * n;
     } catch { /* grade never breaks the frame */ }
     try {
       takeSun.intensity = SUN_BASE * n;
@@ -829,11 +911,22 @@ function edgeFade(x, z) {
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.BufferAttribute(col, 4)); // RGBA: per-sample alpha
     g.setIndex(idx);
-    const m = new THREE.Mesh(g, reg(track(new THREE.MeshBasicMaterial({
+    /* Water material (lane C): MeshStandardMaterial gives the sea a real
+     * specular sheen (roughness 0.28, metalness 0.12) instead of the flat
+     * MeshBasic teal fill. This was only safe because three's shade path
+     * keeps per-vertex alpha: with a 4-component `color` attribute the
+     * renderer defines USE_COLOR_ALPHA and color_fragment does
+     * `diffuseColor *= vColor` (alpha included), so the RGBA shoreline
+     * feather survives the switch — pinned against three's own shader chunk
+     * in tests/ring2-light.test.js. The material stays transparent,
+     * depthWrite off, DoubleSide: never an opaque slab. */
+    const m = new THREE.Mesh(g, reg(track(new THREE.MeshStandardMaterial({
       color: 0xffffff, vertexColors: true, transparent: true, opacity: WATER_MAX_OPACITY,
+      roughness: WATER_ROUGHNESS, metalness: WATER_METALNESS,
       depthWrite: false, side: THREE.DoubleSide,
     })), WATER_MAX_OPACITY, 'water')); // sea fill: mix-only, NEVER tilt-faded
     m.name = 'ring2-water';
+    m.receiveShadow = true; // shadow role: receives the plant, never casts
     tagDerived(m);
     m.frustumCulled = false;
     group.add(m);
@@ -1004,8 +1097,11 @@ function edgeFade(x, z) {
   let groundMat = null;
   let lastU = 0;
   let groundTone = null; // last palette derivation (probe + diagnostics)
-  /* Authored albedo bands (sRGB): the semantic ground, pre-grade. */
-  const GROUND_BASE_SRGB = { sea: [0x23, 0x2f, 0x38], low: [0x2a, 0x30, 0x36], high: [0x6f, 0x70, 0x69] };
+  /* Authored albedo bands (sRGB): the semantic ground, pre-grade. Lane C
+   * lifts the authored low/high bands so the shaded plate keeps the relief
+   * readable under the lower ambient; the sea key and the derivation hold
+   * (APPLY_DERIVED_GROUND=false) are untouched. */
+  const GROUND_BASE_SRGB = { sea: [0x23, 0x2f, 0x38], low: [0x34, 0x3a, 0x3f], high: [0x7a, 0x7b, 0x72] };
   const GROUND_HIGH_H = 450; // metres: the hypsometric ramp's top key
   /* Wall-clock ms of the last VALUE-changing setTakeover/setEmphasis (slider
    * drag or orbit still moving the view). The DEM auto-redrape waits these
@@ -1137,6 +1233,8 @@ function edgeFade(x, z) {
     }));
     groundMesh = tagDerived(new THREE.Mesh(g, groundMat));
     groundMesh.name = 'ring2-ground';
+    groundMesh.userData.kind = 'ground'; // shadow role: receive only (see shadowRole)
+    groundMesh.receiveShadow = true; // terrain receives the plant's shadows
     groundMesh.renderOrder = -5;
     groundMesh.frustumCulled = false;
     groundMesh.visible = lastU > 0.003;
@@ -1423,7 +1521,40 @@ function edgeFade(x, z) {
     }
   }
 
+  /* Shadow arming (lane C). The massing/facility groups mount ASYNC after
+   * boot and their lit materials are the casters; the overlay materials are
+   * MeshBasic and must stay out of the shadow pass. One traversal arms the
+   * whole scene, run from renderTwin (which paints after the mount has had
+   * a chance to land) and guarded by shadowsArmed so later frames are a
+   * no-op. It waits for the 'osm-massing' group but force-arms after
+   * SHADOW_ARM_MAX_FRAMES so a missing sidecar can never leave the rig
+   * dark, and a throw can never break a frame. Our own ground/water meshes
+   * also set their flags at creation, so a redrape keeps them. */
+  let shadowsArmed = false;
+  let shadowArmFrames = 0;
+  function armShadows() {
+    if (shadowsArmed) return false;
+    shadowArmFrames++;
+    try {
+      if (shadowArmFrames < SHADOW_ARM_MAX_FRAMES && !scene.getObjectByName('osm-massing')) return false;
+      shadowsArmed = true;
+      scene.traverse((o) => {
+        if (!o.isMesh) return;
+        const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+        const lit = mats.some((m) => m && (m.isMeshStandardMaterial || m.isMeshLambertMaterial));
+        const role = shadowRole({ lit, kind: o.userData?.kind, isWater: o.name === 'ring2-water' });
+        if (role === 'none') return;
+        o.receiveShadow = true;
+        o.castShadow = role === 'both';
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function renderTwin(opts = {}) {
+    if (!shadowsArmed) armShadows();
     renderer.render(scene, camera);
     // FRAME BUDGET (src/map/frame-pacing.js): two synchronous gl.readPixels
     // are the journey's biggest single cost (~2ms of GPU sync per frame,

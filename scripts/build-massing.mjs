@@ -17,7 +17,7 @@
 //   roads     — compact roads + streets joined to the raw highway class;
 //               ribbon width by class.
 //   paving    — compact landuse + terminal polygons whose raw landuse is a
-//               hardstanding class.
+//               hardstanding class; exact-duplicate rings emitted once.
 //
 // The boot vector asset is left BYTE-IDENTICAL (its pinned tests must not
 // move). Every approximated number carries tier 'approximated'; the raw
@@ -34,8 +34,8 @@ import {
 } from '../src/ring2/facilities/dims.js';
 import {
   footprintArea, polygonCentroid, tankRadiusM, kindOf, heightFor,
-  tankHeightFor, roadWidthM, isPavingLanduse, nearAny,
-  TIER_DERIVED, TIER_APPROXIMATED,
+  tankHeightFor, roadWidthM, isPavingLanduse, nearAny, contextKind, ringSignature,
+  TERMINAL_CONTEXT_M, TIER_DERIVED, TIER_APPROXIMATED,
 } from '../src/ring2/facilities/massing-rules.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -121,6 +121,9 @@ const buildingSources = { levels: 0, area: 0, type: 0 };
 const buildingKinds = {};
 let excludedBuilt = 0;
 let excludedTanks = 0;
+let buildingDeduped = 0;
+let terminalContextReclassified = 0;
+const seenBuildingRings = new Set();
 for (const f of compact.layers?.buildings ?? []) {
   const tags = tagsOf(f.id);
   if (tags.man_made === 'storage_tank') { excludedTanks += 1; continue; }
@@ -128,14 +131,25 @@ for (const f of compact.layers?.buildings ?? []) {
   if (pts.length < 3) continue;
   const [cx, cz] = polygonCentroid(pts);
   if (insideBuiltFootprint(cx, cz)) { excludedBuilt += 1; continue; }
+  const world = pts.map(([x, z]) => [r1(x), r1(z)]);
+  // Exact-duplicate rings only (same way copied into two compact layers).
+  // Distinct rings that happen to share an id are real and stay.
+  const sig = ringSignature(world);
+  if (!sig) continue;
+  if (seenBuildingRings.has(sig)) { buildingDeduped += 1; continue; }
+  seenBuildingRings.add(sig);
   const area = footprintArea(pts);
-  const kind = kindOf(tags);
+  const rawKind = kindOf(tags);
+  // Terminal context: untagged 'other' sheds inside the fence use the
+  // industrial floor table. Kind only — the tier below still says approximated.
+  const kind = contextKind(rawKind, cx, cz);
+  if (kind !== rawKind) terminalContextReclassified += 1;
   const { h, source, tier } = heightFor({
     levels: tags['building:levels'], height: tags.height, area, kind,
   });
   buildings.push({
     id: f.id,
-    pts: pts.map(([x, z]) => [r1(x), r1(z)]),
+    pts: world,
     h, hs: source, tier, kind,
   });
   buildingTiers[tier] += 1;
@@ -199,16 +213,26 @@ for (const layer of ROAD_LAYERS) {
 const paving = [];
 const pavingKinds = {};
 let pavingSkipped = 0;
+let pavingDeduped = 0;
+const seenPavingRings = new Set();
 for (const layer of ['landuse', 'terminal']) {
   for (const f of compact.layers?.[layer] ?? []) {
     const landuse = tagsOf(f.id).landuse;
     if (!isPavingLanduse(landuse)) { pavingSkipped += 1; continue; }
     const pts = stripClosing(f.pts ?? []);
     if (pts.length < 3) continue;
+    const world = pts.map(([x, z]) => [r1(x), r1(z)]);
+    // The compact landuse and terminal layers both carry the same industrial
+    // polygons: drop only byte-identical rings. A way split into several runs
+    // gives several DISTINCT rings under one id — those all stay.
+    const sig = ringSignature(world);
+    if (!sig) continue;
+    if (seenPavingRings.has(sig)) { pavingDeduped += 1; continue; }
+    seenPavingRings.add(sig);
     paving.push({
       id: f.id,
       kind: landuse,
-      pts: pts.map(([x, z]) => [r1(x), r1(z)]),
+      pts: world,
       tier: TIER_DERIVED,
     });
     pavingKinds[landuse] = (pavingKinds[landuse] ?? 0) + 1;
@@ -221,6 +245,9 @@ const counts = {
   roads: roads.length,
   paving: paving.length,
   total: buildings.length + tanks.length + roads.length + paving.length,
+  paving_deduped: pavingDeduped,
+  building_deduped: buildingDeduped,
+  terminal_context_reclassified: terminalContextReclassified,
 };
 
 const sidecar = {
@@ -259,9 +286,14 @@ const sidecar = {
       tanks_deduped_near_dims_anchors: tanksDeduped,
       roads_without_raw_class: roadsUnjoined,
       paving_polygons_skipped: pavingSkipped,
+      paving_deduped: pavingDeduped,
+      building_deduped: buildingDeduped,
+      terminal_context_reclassified: terminalContextReclassified,
     },
     rules: {
       building_height: 'building:levels × floor (industrial/manufacture/hangar 4.5 m, else 3.2 m); raw height honoured when present; else area/type approximation (small <300 m² -> 4 m, industrial 6/9/12 m by area, other 6/9 m, cap 14 m)',
+      terminal_context: `kind 'other' with a centroid within ${TERMINAL_CONTEXT_M.toLocaleString('en-US')} m of the site pin is read as industrial (6/9/12 m height table, 4.5 m floor); approximation only, tier stays approximated`,
+      ring_dedupe: 'paving + building rings deduped on an exact rounded 0.1 m ring signature (first kept); distinct rings sharing a way id are kept — a way can carry several runs',
       tank_radius: 'sqrt(footprint area / pi)',
       tank_height: 'building:levels × 4.5 m when tagged; else r<15 -> 8 m, r<30 -> 12 m, r<60 -> 20 m, else 24 m',
       tank_dedupe: `centroid within ${TANK_DEDUPE_M} m of a dims.js tank/sphere anchor is dropped`,
@@ -299,6 +331,8 @@ try {
     steps: [
       'join compact building/road/landuse features to raw OSM way tags by id',
       'project raw tank geometry lon/lat -> world metres via src/ring2/site.js geoToWorld; keep centroids inside DISC_R',
+      'dedupe paving/building rings on an exact 0.1 m ring signature (compact landuse + terminal carry the same industrial polygons); distinct rings sharing a way id are kept',
+      'apply terminal context: untagged (kind other) centroids within 2,200 m of the site pin read as industrial — approximation only, tier unchanged',
       'derive heights (building:levels or area/type approximation) and widths (highway class) — every approximated number stamped approximated',
       'exclude the 5 halls + admin + 10 camp footprints already built by facilities/dims.js and tanks within 25 m of the 14 accurate dims.js anchors',
       'emit public/data/sangachal-massing.json (boot vector asset left byte-identical)',
@@ -308,6 +342,8 @@ try {
       'tank radii are equal-area discs from footprint area; tank heights are a radius table, not measured',
       'road widths are class defaults (source has 46 lane tags, 0 width tags); no lane-level geometry',
       'paving is landuse polygons only — no verified surface material',
+      'exact-duplicate rings dropped; where a way splits into several runs the distinct rings are all kept, so paving ids still repeat',
+      'terminal context is a 2,200 m kind rule around the site pin, not a surveyed fence line',
     ],
   };
   const datasets = Array.isArray(manifest.datasets) ? manifest.datasets : [];
@@ -321,5 +357,7 @@ try {
 
 console.log(
   `massing: buildings=${counts.buildings} tanks=${counts.tanks} roads=${counts.roads} paving=${counts.paving}` +
-  ` (excluded built=${excludedBuilt} tank-footprints=${excludedTanks} deduped=${tanksDeduped})`,
+  ` (excluded built=${excludedBuilt} tank-footprints=${excludedTanks} deduped=${tanksDeduped}` +
+  ` paving-deduped=${pavingDeduped} building-deduped=${buildingDeduped}` +
+  ` terminal-context=${terminalContextReclassified})`,
 );

@@ -46,6 +46,50 @@ export function isIndustrialKind(kind) {
   return kind === 'industrial' || kind === 'hangar';
 }
 
+/**
+ * Terminal context radius (m) around the Sangachal pin. Untagged sheds inside
+ * the terminal fence read as plant structures, not generic buildings.
+ */
+export const TERMINAL_CONTEXT_M = 2200;
+
+/**
+ * Raise a generic 'other' footprint to 'industrial' when its centroid sits
+ * inside the terminal context radius. Only the KIND changes — no height is
+ * invented and the tier stays whatever heightFor stamps (approximated unless
+ * building:levels was tagged). Boundary is inclusive.
+ */
+export function contextKind(kind, cx, cz, radiusM = TERMINAL_CONTEXT_M) {
+  if (kind !== 'other') return kind;
+  const x = Number(cx);
+  const z = Number(cz);
+  const r = Number(radiusM);
+  if (!Number.isFinite(x) || !Number.isFinite(z) || !(r > 0)) return kind;
+  return Math.hypot(x, z) <= r ? 'industrial' : kind;
+}
+
+/**
+ * Exact-duplicate ring fingerprint: coordinates rounded to `precision`
+ * decimals (default 0.1 m, the sidecar precision) joined in ring order. A
+ * closed ring and its open form hash the same; two rings with the same
+ * vertices in a different winding do NOT (only byte-identical copies are
+ * duplicates — a mirrored/reversed ring is a different polygon).
+ */
+export function ringSignature(pts, precision = 1) {
+  if (!Array.isArray(pts) || !pts.length) return '';
+  const p = Math.max(0, Math.min(9, Math.trunc(Number(precision)) || 0));
+  const f = 10 ** p;
+  const out = [];
+  for (const pt of pts) {
+    if (!Array.isArray(pt) || pt.length < 2) continue;
+    const x = Math.round(Number(pt[0]) * f) / f;
+    const z = Math.round(Number(pt[1]) * f) / f;
+    if (!Number.isFinite(x) || !Number.isFinite(z)) continue;
+    out.push(`${x},${z}`);
+  }
+  while (out.length > 3 && out[0] === out[out.length - 1]) out.pop();
+  return out.join(';');
+}
+
 /** Absolute footprint area (m²), shoelace; open or closed ring both fine. */
 export function footprintArea(pts) {
   if (!Array.isArray(pts) || pts.length < 3) return 0;

@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import {
   footprintArea, polygonCentroid, tankRadiusM, kindOf, heightFor,
   approxHeightM, tankHeightFor, roadWidthM, isPavingLanduse, nearAny,
+  contextKind, ringSignature, TERMINAL_CONTEXT_M,
   TIER_DERIVED, TIER_APPROXIMATED,
 } from '../src/ring2/facilities/massing-rules.js';
 import { groundPlateAlpha } from '../src/ring2/overlays.js';
@@ -117,6 +118,57 @@ test('nearAny: dedupe radius is inclusive and order-free', () => {
   assert.ok(!nearAny([10, 10], anchors, 0));
 });
 
+test('contextKind: terminal sheds read industrial inside 2,200 m, others untouched', () => {
+  assert.equal(TERMINAL_CONTEXT_M, 2200);
+  // Inside: at the pin and at 2 km north-east.
+  assert.equal(contextKind('other', 0, 0), 'industrial');
+  assert.equal(contextKind('other', 1200, -800), 'industrial');
+  // Outside: 2.5 km away keeps the original kind.
+  assert.equal(contextKind('other', 2500, 0), 'other');
+  assert.equal(contextKind('other', -1800, 1800), 'other');
+  // Boundary is inclusive (distance == radius).
+  assert.equal(contextKind('other', 2200, 0), 'industrial');
+  assert.equal(contextKind('other', 0, -2200), 'industrial');
+  assert.equal(contextKind('other', 2200.5, 0), 'other');
+  // Explicit radius, and non-'other' kinds are never rewritten.
+  assert.equal(contextKind('other', 300, 0, 100), 'other');
+  assert.equal(contextKind('other', 90, 0, 100), 'industrial');
+  for (const k of ['industrial', 'hangar', 'civic', 'residential']) {
+    assert.equal(contextKind(k, 0, 0), k);
+  }
+  // Garbage never invents a reclassification.
+  assert.equal(contextKind('other', NaN, 0), 'other');
+  assert.equal(contextKind('other', 0, 0, 0), 'other');
+});
+
+test('contextKind: changes kind only — height stays approximated, never surveyed', () => {
+  const area = 2000;
+  const plain = heightFor({ area, kind: 'other' });
+  const ctx = heightFor({ area, kind: contextKind('other', 500, 500) });
+  assert.equal(ctx.tier, TIER_APPROXIMATED); // no invented surveyed height
+  assert.equal(ctx.source, 'type');
+  assert.equal(plain.h, 6);
+  assert.equal(ctx.h, 9); // industrial 6/9/12 table
+});
+
+test('ringSignature: exact duplicates match, distinct rings do not', () => {
+  const ring = [[0, 0], [40, 0], [40, 40], [0, 40]];
+  // Same ring copied into two layers hashes the same.
+  assert.equal(ringSignature(ring), ringSignature(ring.map((p) => [p[0], p[1]])));
+  // Closed and open forms agree.
+  assert.equal(ringSignature([...ring, [0, 0]]), ringSignature(ring));
+  // 0.1 m rounding is the signature precision (sidecar precision_m).
+  assert.equal(ringSignature([[0.04, 0.04], [40.01, 0], [40, 40]]), ringSignature([[0, 0], [40, 0], [40, 40]]));
+  assert.notEqual(ringSignature([[1.24, 0], [40, 0], [40, 40]], 0), ringSignature([[1.24, 0], [40, 0], [40, 40]], 1));
+  // A different run / reversed winding is NOT an exact duplicate.
+  assert.notEqual(ringSignature(ring), ringSignature([[0, 0], [40, 0], [40, 41]]));
+  assert.notEqual(ringSignature(ring), ringSignature([...ring].reverse()));
+  // Degenerate input hashes empty rather than throwing.
+  assert.equal(ringSignature([]), '');
+  assert.equal(ringSignature(null), '');
+  assert.equal(ringSignature([[1, 2]]), '1,2');
+});
+
 test('groundPlateAlpha: cubic ease — clean photo at mix 50, opaque at 100', () => {
   assert.equal(groundPlateAlpha(0), 0);
   assert.equal(groundPlateAlpha(0.5), 0.125); // mix 50: satellite reads clean
@@ -143,7 +195,9 @@ test('sidecar: shipped plant counts + every entry stamped', () => {
   assert.ok(meta.counts.buildings >= 900, `buildings ${meta.counts.buildings}`);
   assert.ok(meta.counts.tanks >= 90, `tanks ${meta.counts.tanks}`);
   assert.ok(meta.counts.roads >= 1000, `roads ${meta.counts.roads}`);
-  assert.ok(meta.counts.paving >= 150, `paving ${meta.counts.paving}`);
+  // Paving is emitted once per exact ring — the 93 unique hardstanding rings
+  // in the snapshot, not the 179 layer-duplicated entries of slice 1.
+  assert.ok(meta.counts.paving >= 90, `paving ${meta.counts.paving}`);
   assert.equal(
     meta.counts.total,
     meta.counts.buildings + meta.counts.tanks + meta.counts.roads + meta.counts.paving,
@@ -152,6 +206,14 @@ test('sidecar: shipped plant counts + every entry stamped', () => {
   // Halls/admin/camp already built solid by dims.js must not be duplicated.
   assert.ok(meta.excluded.already_built_footprints >= 5, 'hall/admin/camp exclusion ran');
   assert.ok(meta.excluded.tanks_deduped_near_dims_anchors >= 1, 'tank dedupe ran');
+  // Ring dedupe + terminal context are recorded as evidence, not silence.
+  assert.ok(meta.excluded.paving_deduped >= 1, 'paving ring dedupe ran');
+  assert.equal(meta.excluded.paving_deduped, meta.counts.paving_deduped);
+  assert.equal(meta.excluded.building_deduped, meta.counts.building_deduped);
+  assert.equal(meta.counts.terminal_context_reclassified, meta.excluded.terminal_context_reclassified);
+  assert.ok(meta.counts.terminal_context_reclassified >= 1, 'terminal context rule ran');
+  assert.match(meta.rules.terminal_context, /2,200 m/);
+  assert.match(meta.rules.ring_dedupe, /exact/);
 
   for (const b of data.buildings) {
     assert.ok(['derived', 'approximated'].includes(b.tier), `building ${b.id} tier`);
@@ -172,4 +234,26 @@ test('sidecar: shipped plant counts + every entry stamped', () => {
     assert.equal(p.tier, 'derived');
     assert.ok(p.pts.length >= 3, `paving ${p.id} ring`);
   }
+});
+
+test('sidecar: zero exact-duplicate rings; repeated ids are distinct runs', () => {
+  const data = JSON.parse(readFileSync(
+    new URL('../public/data/sangachal-massing.json', import.meta.url), 'utf8',
+  ));
+  for (const key of ['paving', 'buildings']) {
+    const sigs = new Map();
+    for (const e of data[key]) {
+      const sig = ringSignature(e.pts);
+      sigs.set(sig, (sigs.get(sig) ?? 0) + 1);
+    }
+    const dup = [...sigs.values()].filter((n) => n > 1).length;
+    assert.equal(dup, 0, `${key}: ${dup} exact-duplicate rings survived`);
+    // ids may repeat ONLY because a way splits into several distinct rings,
+    // so id uniqueness is deliberately not asserted — ring uniqueness is.
+    assert.ok(new Set(data[key].map((e) => e.id)).size <= data[key].length);
+  }
+  const pavingSig = new Set(data.paving.map((p) => ringSignature(p.pts)));
+  assert.equal(pavingSig.size, data.paving.length, 'every paving ring is unique');
+  const buildingSig = new Set(data.buildings.map((b) => ringSignature(b.pts)));
+  assert.equal(buildingSig.size, data.buildings.length, 'every building ring is unique');
 });

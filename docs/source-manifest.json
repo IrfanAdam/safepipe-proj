@@ -178,8 +178,11 @@
         "buildings": 968,
         "tanks": 108,
         "roads": 1097,
-        "paving": 179,
-        "total": 2352
+        "paving": 93,
+        "total": 2266,
+        "paving_deduped": 86,
+        "building_deduped": 0,
+        "terminal_context_reclassified": 237
       },
       "tiers": {
         "buildings": {
@@ -194,11 +197,13 @@
           "approximated": 1097
         },
         "paving": {
-          "derived": 179
+          "derived": 93
         }
       },
       "rules": {
         "building_height": "building:levels × floor (industrial/manufacture/hangar 4.5 m, else 3.2 m); raw height honoured when present; else area/type approximation (small <300 m² -> 4 m, industrial 6/9/12 m by area, other 6/9 m, cap 14 m)",
+        "terminal_context": "kind 'other' with a centroid within 2,200 m of the site pin is read as industrial (6/9/12 m height table, 4.5 m floor); approximation only, tier stays approximated",
+        "ring_dedupe": "paving + building rings deduped on an exact rounded 0.1 m ring signature (first kept); distinct rings sharing a way id are kept — a way can carry several runs",
         "tank_radius": "sqrt(footprint area / pi)",
         "tank_height": "building:levels × 4.5 m when tagged; else r<15 -> 8 m, r<30 -> 12 m, r<60 -> 20 m, else 24 m",
         "tank_dedupe": "centroid within 25 m of a dims.js tank/sphere anchor is dropped",
@@ -209,6 +214,8 @@
       "steps": [
         "join compact building/road/landuse features to raw OSM way tags by id",
         "project raw tank geometry lon/lat -> world metres via src/ring2/site.js geoToWorld; keep centroids inside DISC_R",
+        "dedupe paving/building rings on an exact 0.1 m ring signature (compact landuse + terminal carry the same industrial polygons); distinct rings sharing a way id are kept",
+        "apply terminal context: untagged (kind other) centroids within 2,200 m of the site pin read as industrial — approximation only, tier unchanged",
         "derive heights (building:levels or area/type approximation) and widths (highway class) — every approximated number stamped approximated",
         "exclude the 5 halls + admin + 10 camp footprints already built by facilities/dims.js and tanks within 25 m of the 14 accurate dims.js anchors",
         "emit public/data/sangachal-massing.json (boot vector asset left byte-identical)"
@@ -217,7 +224,9 @@
         "no surveyed heights: only the raw building:levels tag is measured; all other heights are area/type approximations capped at 14 m",
         "tank radii are equal-area discs from footprint area; tank heights are a radius table, not measured",
         "road widths are class defaults (source has 46 lane tags, 0 width tags); no lane-level geometry",
-        "paving is landuse polygons only — no verified surface material"
+        "paving is landuse polygons only — no verified surface material",
+        "exact-duplicate rings dropped; where a way splits into several runs the distinct rings are all kept, so paving ids still repeat",
+        "terminal context is a 2,200 m kind rule around the site pin, not a surveyed fence line"
       ]
     }
   ]
