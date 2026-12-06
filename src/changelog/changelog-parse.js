@@ -80,16 +80,22 @@ export const anchorOf = (head) => {
 };
 
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// Canonical numeric anchor token: `task-05` ≡ `task-5`. Commit trailers are
+// often zero-padded while anchorOf() derives via Number(), so both sides are
+// canonicalized at match time (prefix case preserved — the CI twin handles
+// case). Digit boundaries below still apply, so `task-1` never hits `task-10`.
+const canonAnchors = (s) =>
+  String(s || '').replace(/((?:phase|task|step)-)0*(\d+)/gi, (_, p, n) => `${p}${Number(n)}`);
 // Digit-boundary match: `task-1` hits `{#task-1}` but never `{#task-10}`.
 export const anchorHit = (text, anchor) =>
-  new RegExp(`(?<![\\w-])${escRe(String(anchor))}(?![\\d])`).test(String(text || ''));
+  new RegExp(`(?<![\\w-])${escRe(canonAnchors(anchor))}(?![\\d])`).test(canonAnchors(text));
 
 // Case-insensitive twin for whole-plan presence checks (unlinked triage):
 // a `#follow-up` trailer refers to the plan's `## Follow-up` heading,
 // which never matches the case-sensitive section rule. Digit boundaries
 // are kept, so `task-1` still never matches `task-10`.
 export const anchorHitCI = (text, anchor) =>
-  new RegExp(`(?<![\\w-])${escRe(String(anchor))}(?![\\d])`, 'i').test(String(text || ''));
+  new RegExp(`(?<![\\w-])${escRe(canonAnchors(anchor))}(?![\\d])`, 'i').test(canonAnchors(text));
 
 // Section number for gate ownership (`Task 3` → 3, `Phase 03` → 3,
 // `Step 0` → 0). Falls back when the head carries no number — callers
