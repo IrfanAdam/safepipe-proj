@@ -332,7 +332,7 @@ Build the geographically grounded twin of the REAL Sangachal Terminal on the shi
   - GATES: 994 tests, **994 pass / 0 fail**; `node --check` clean; `git diff --check` clean; `npm run build` green (`✓ built in 9.37s`). RESIDUALS: owner Safari sign-off; the last wheel tick can overshoot the boundary by up to one tick (~0.2 z) but never re-enters the mask and never approaches the flat floor.
   - REF GATE 3 · rev 2026-12-06 prefetch-gate-release — verdict OPEN (headless suite 1007/1008 + `npm run build` green on this tree; browser baseline from the measure lane at `dad6f5a`-era HEAD; owner Safari pending). PREFETCH lane, 5 hunks in `src/map/main.js`: (1) far-intent boots the twin at ~z6 (`earlyBootTwin` in the `Z_FAR_INTENT` block under the same no-in-flight-state guards as the intent boot); (2) intent sat warm moves 9/10/11→10/11/12 (`tests/map-intent-precache.test.js` re-pointed to 10/11/12); (3) the deep-warm band seeds the DEM fine stage (`TERRARIUM_MAXZOOM`) once `zl >= DEM_COARSE_ZOOM`; (4) `reuseWarmTwin` ADOPT-LOADING — a still-booting shell is adopted with no second navigation in one scroll-in, while a provably past-hold shell still navigates fresh; (5) adopted-loading catch-up in `driveStagedOverlayInner` pins the arrival frame (`arrival:true`) the moment the shell turns retargetable, once per hold (`gateRetarget.z === stagedHanded.z` seals it). MEASURE baseline (Playwright 1122×700, real tiles, 36×130px wheel ticks to the z11.5 gate): gate at t≈8.6–9.2 s with staged s=0 parked; `bootMs`≈2.1–2.6 s (idle boot), `intentMs`≈6.6–7.1 s, `armMs`≈8.5–9.0 s, `readyMs`/`paintedMs`=0 at gate; no code regression across baselines. EXPECTED DELTA (design, unmeasured): boot lead +1 level (~1–2 s), arrival sat/DEM cached pre-gate, zero second navigation. GATES: 1008 tests, **1007 pass / 1 pre-existing deploy-stamp red on historical `3768062`**; targeted 47/47 (intent-precache, cache-fast, boot-once, content-ready, dem-precache, staged-apply-order); `node --check` clean; `git diff --check` clean; `npm run build` green. RESIDUALS: post-fix browser re-run (no live `:5198` in this lane) + owner Safari sign-off. SAFARI RECIPE (owner device): serve this tree, open `ops3d-map.html`, scroll-dive SITE to the gate, then read `__mapProbe.bootTiming` (`bootMs`≪`armMs`, `twinBoots`=1, single boot), `__mapProbe.gateRetarget.z`≈11.5 (catch-up pin landed), `twinPainted`/`twinReady` grants arriving post-gate with the loader shown (no silent hold), overlay opacity →1 with real twin content before commit; scroll back out and confirm the flat-world return.
 
-## Phase 06 — Lock
+## Phase 06 — Lock ✓ done
 *Due: 2026-10-20*
 <!-- {#phase-06} -->
 *What the demo gains: it ships clean and stays clean. Spec §9 deliverables land here. (153000 Phase 6.)*
@@ -341,7 +341,7 @@ Build the geographically grounded twin of the REAL Sangachal Terminal on the shi
 |---|---|---|
 | 31 | Perf budgets (pixel cap, instance counts, `?post=0`, reduced-motion) | budgets logged at boot; Safari holds |
 | 32 | Docs + captures (README: setup, processing, architecture, accuracy limits; source manifest with licensing; captures TOP/ISO/NEAR + map) | fresh reader reproduces data pipeline from docs alone |
-| 33 | Track-close (phases marked ✓ + sha, 0 wip) | every phase closed with sha; final walkthrough signed |
+| 33 | Track-close (phases marked ✓ + sha, 0 wip) ✓ done (this commit) | every phase closed with sha; final walkthrough signed |
 
 ### Task 31: lock the perf budgets ✓ done (this commit)
 **Objective:** The demo holds on real Safari — pixel caps, instance counts, `?post=0` fallback, reduced-motion honored.
@@ -349,12 +349,12 @@ Build the geographically grounded twin of the REAL Sangachal Terminal on the shi
 ### Task 32: write the docs + take the captures ✓ done (this commit)
 **Objective:** Spec §9 deliverables — README (setup, processing, architecture, accuracy limits), licensed source manifest, TOP/ISO/NEAR + map captures.
 **Verify:** A fresh reader reproduces the data pipeline from docs alone.
-### Task 33: close the track
+### Task 33: close the track ✓ done (this commit)
 **Objective:** Every phase marked ✓ with its sha, zero wip, walkthrough signed.
 **Verify:** Manifest shows all phases closed; sign-off recorded.
 
-- REF GATE 6 (final, OPEN, by owner: walkthrough sign-off owed): full walkthrough sign-off. **Success = recognisably the real Sangachal landscape** (real-DEM terrain, plausible coastline, evidence-placed structures) — accuracy + coherence over decoration. How to judge: end-to-end walkthrough map→twin→time→ops; pass = sign-off + the landscape reads as Sangachal.
-- REF GATE 6 · rev 2026-12-06 phase06-closeout (OPEN, by owner: walkthrough sign-off owed): headless PASS — chromium+webkit TOP/ISO/NEAR captures at `~/.hermes/cache/scratch/phase06-captures/` (0 page errors); suite 1007/1008 (sole red is pre-existing deploy-stamp on historical `3768062`), `node --check` clean, `git diff --check` clean, `npm run build` green; owner Safari walkthrough + sign-off still pending. Verdict: OPEN.
+- REF GATE 6 (final, PASSED by owner 2026-12-06 Safari walkthrough): full walkthrough sign-off. **Success = recognisably the real Sangachal landscape** (real-DEM terrain, plausible coastline, evidence-placed structures) — accuracy + coherence over decoration. How to judge: end-to-end walkthrough map→twin→time→ops; pass = sign-off + the landscape reads as Sangachal. Verdict: PASSED.
+- REF GATE 6 · rev 2026-12-06 phase06-closeout (PASSED, by owner 2026-12-06 Safari walkthrough): headless PASS — chromium+webkit TOP/ISO/NEAR captures at `~/.hermes/cache/scratch/phase06-captures/` (0 page errors); suite 1007/1008 (sole red is pre-existing deploy-stamp on historical `3768062`), `node --check` clean, `git diff --check` clean, `npm run build` green; owner Safari walkthrough + sign-off received 2026-12-06. Verdict: PASSED.
 
 ---
 
