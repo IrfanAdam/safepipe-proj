@@ -32,16 +32,17 @@ test('far-intent threshold sits one level below the mask arm', () => {
   assert.equal(Z_FAR_INTENT, 6);
 });
 
-test('far-intent warms current-level hotspot tiles, never boots or flips state', () => {
+test('far-intent boots early + warms current-level tiles, never flips state', () => {
   const main = srcOf('../src/map/main.js');
   const at = main.indexOf('// CACHE-FAST: far-intent tile warm');
   assert.ok(at !== -1, 'the far-intent block exists');
   const block = main.slice(at, main.indexOf('// INTENT-PRECACHE', at));
   assert.ok(block.includes('z >= Z_FAR_INTENT'), 'the far threshold is below the mask arm');
-  assert.ok(block.includes('prefetchSatTiles(SITE_LNGLAT, fz)'), 'it warms the current-level site patch');
+  assert.ok(block.includes('earlyBootTwin()'), 'far intent boots the twin a full level before the mask arm');
+  assert.ok(block.includes('prefetchSatTiles(SITE_LNGLAT, fz)'), 'it still warms the current-level site patch');
   const code = block.replace(/\/\/[^\n]*/g, ''); // comments may describe; code must not flip
-  for (const flip of ['earlyBootTwin', 'flyToSectorThenTwin', 'prewarmThenReveal', 'openTwin(', 'twinOpen = true', 'setMaxZoom', 'pushState', 'pendingReveal = {']) {
-    assert.ok(!code.includes(flip), `far-intent never ${flip} — tiles only`);
+  for (const flip of ['flyToSectorThenTwin', 'prewarmThenReveal', 'openTwin(', 'twinOpen = true', 'setMaxZoom', 'pushState', 'pendingReveal = {']) {
+    assert.ok(!code.includes(flip), `far-intent never ${flip} — boots only, no state flips`);
   }
 });
 
@@ -92,7 +93,7 @@ test('boot->grant wall-clock is instrumented on the probe', () => {
   assert.ok(main.includes('resetGrantStampsForFreshShell()'), 'fresh shells reset the race');
 });
 
-test('retarget gate: hold pre-release reuses, everything else navigates fresh', () => {
+test('retarget gate: hold reuses, loading adopts, past-hold navigates fresh', () => {
   const main = srcOf('../src/map/main.js');
   const at = main.indexOf('function shellRetargetable(h3)');
   assert.ok(at !== -1, 'the retarget gate exists');
@@ -105,7 +106,9 @@ test('retarget gate: hold pre-release reuses, everything else navigates fresh', 
   assert.ok(!body.includes('probe.ready()'), 'matched shells reuse too (re-armed twin-side), no fresh-nav seal');
   assert.ok(body.includes('__ring2'), 'the gate reads the live shell probe');
   const reuse = main.slice(main.indexOf('function reuseWarmTwin('), main.indexOf('function abortEarlyBootTwin'));
-  assert.ok(reuse.includes('if (!shellRetargetable(h3)) return false'), 'reuse obeys the gate');
+  assert.ok(reuse.includes('if (!shellRetargetable(h3)) {'), 'reuse branches on the gate, not a flat reject');
+  assert.ok(reuse.includes('if (!booting) return false'), 'a provably past-hold shell still navigates fresh');
+  assert.ok(reuse.includes('return true; // adopted while loading'), 'a still-booting shell is adopted — no second navigation');
 });
 
 test('replacing a live unarmed idle shell arms the stale-echo guard on both arrival paths', () => {

@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-06T15:18:13.555Z",
+  "generated": "2026-12-06T15:38:03.636Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -20,6 +20,15 @@
     "2026-10-19_150735-changelog-readability.md"
   ],
   "commits": [
+    {
+      "sha": "92edbf7",
+      "full": "92edbf74bc5ee49aa28760de90b2128efeb447f8",
+      "date": "2026-12-06",
+      "time": "20:48",
+      "subject": "docs(plan): close Phase 02/03 + Tasks 31-32, GATE 6 rev OPEN headless-PASS [plan:2026-10-11_202541-ops3d-v3-realworld-iteration.md#phase-06]",
+      "plan": "2026-10-11_202541-ops3d-v3-realworld-iteration.md",
+      "anchor": "phase-06"
+    },
     {
       "sha": "dad6f5a",
       "full": "dad6f5a585545fe66be26f99b0bb5c0bf36c0a23",
@@ -7033,12 +7042,6 @@
     }
   ],
   "wip": [
-    ".hermes/plans/2026-10-11_202541-ops3d-v3-realworld-iteration.md",
-    "docs/source-manifest.json",
-    "public/version.json",
-    "src/ring2/main.js",
-    "src/ring2/mapbase.js",
-    "src/ring2/overlays.js",
-    "src/ring2/perf-budgets.js"
+    "src/map/main.js"
   ]
 }

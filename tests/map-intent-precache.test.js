@@ -26,7 +26,7 @@ test('intent boots the twin + warms arrival tiles at the mask arm', () => {
   const block = intentBlock();
   assert.ok(block.includes('prox && prox.armed && blend > 0'), 'the lock-intent signal is the mask arm (armed && blend>0)');
   assert.ok(block.includes('earlyBootTwin()'), 'lock intent boots the twin iframe early');
-  for (const z of ['9', '10', '11']) {
+  for (const z of ['10', '11', '12']) {
     assert.ok(block.includes(`prefetchSatTiles(SITE_LNGLAT, ${z})`), `lock intent warms the arrival-level site tiles (z${z})`);
   }
   assert.ok(block.includes('window.__mapProbe.intentPrewarm'), 'the intent state publishes on the probe');

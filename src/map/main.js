@@ -2217,13 +2217,22 @@ function onNativeZoomStep(snap, source) {
     // this only repaints, so a parked retrace costs one pure-function read
     // per tick and never strands).
     try { if (retraceDissolve) driveRetraceDissolve(); } catch { /* dissolve repaint is best-effort */ }
-    // CACHE-FAST: far-intent tile warm — one zoom level below the mask arm
-    // (near && z >= Z_FAR_INTENT, ~6): warms the CURRENT-level site patch
-    // hotspot-first, so the frame under the fingers resolves before the
-    // arrival band streams. Tiles only — never boots, never flips twin
-    // state, so the mask-arm abort lifecycle is untouched.
+    // CACHE-FAST: far-intent tile warm + EARLY BOOT — one zoom level below
+    // the mask arm (near && z >= Z_FAR_INTENT, ~6): boots the twin iframe a
+    // full level before the mask arm (the shell needs 8–12 s cold, so ~1–2 s
+    // of extra lead is a full boot stage) and warms the CURRENT-level site
+    // patch hotspot-first, so the frame under the fingers resolves before
+    // the arrival band streams. Same boot contract as the intent block
+    // below: boots only, never flips twin state, so the mask-arm abort
+    // lifecycle is untouched.
     try {
       if (prox && prox.armed && z >= Z_FAR_INTENT && !twinOpen) {
+        // FAR-INTENT BOOT: the earliest showtime signal. Same guards as the
+        // intent boot (no in-flight twin state) — a boot here is adopted by
+        // the intent/takeover path below, never double-run.
+        if (!transitId && !pendingReveal && !stagedActive && !earlyTwinArmed) {
+          try { earlyBootTwin(); } catch { /* far-intent boot is best-effort */ }
+        }
         const fz = Math.floor(z);
         if (fz !== lastFarWarmZ) {
           lastFarWarmZ = fz;
@@ -2260,9 +2269,9 @@ function onNativeZoomStep(snap, source) {
         if (!intentWarmed || iz !== intentWarmedZ) {
           intentWarmed = true;
           intentWarmedZ = iz;
-          try { prefetchSatTiles(SITE_LNGLAT, 9); } catch { /* warm is best-effort */ }
           try { prefetchSatTiles(SITE_LNGLAT, 10); } catch { /* warm is best-effort */ }
           try { prefetchSatTiles(SITE_LNGLAT, 11); } catch { /* warm is best-effort */ }
+          try { prefetchSatTiles(SITE_LNGLAT, 12); } catch { /* warm is best-effort */ }
           // DEM-PRECACHE: same intent gate, the twin's OWN terrain levels —
           // the coarse stage (z12) and the fine stage (z15, clamped by
           // TERRARIUM_MAXZOOM). Dedupe makes the repeat free.
@@ -2360,6 +2369,10 @@ function onNativeZoomStep(snap, source) {
         // overlap with the intent seed free); the twin's coarse stage is z12,
         // which this band reaches exactly as the camera approaches the gate.
         try { prefetchDemTiles(SITE_LNGLAT, zl); } catch { /* warm is best-effort */ }
+        // DEM-FINE: once the band reaches the twin's coarse stage (z12), seed
+        // the fine stage (z15 ceiling) too — dedupe makes the repeat free, so
+        // the arrival retarget lands on cached fine tiles instead of cold.
+        if (zl >= DEM_COARSE_ZOOM) { try { prefetchDemTiles(SITE_LNGLAT, TERRARIUM_MAXZOOM); } catch { /* warm is best-effort */ } }
       } catch { /* warm is best-effort */ }
     } else if (lastDeepWarmZ !== -1) {
       lastDeepWarmZ = -1;
@@ -4950,6 +4963,24 @@ function driveStagedOverlayInner() {
     parity = stagedBaseParityCheck(st.reveal > 0, releasedNow);
   } catch { parity = null; }
   const parityHold = !!(parity && parity.gate);
+  // ADOPTED-LOADING CATCH-UP: arrival adopted a still-booting shell (no
+  // navigation, no gate retarget yet). Pin the arrival frame the moment it
+  // turns retargetable — once per hold (re-pins re-arm the twin hold, so
+  // this must not run every tick). Forward only.
+  try {
+    if (stagedFeedFwd && stagedHanded && !(window.__mapProbe.gateRetarget && window.__mapProbe.gateRetarget.z === stagedHanded.z)) {
+      const catchWin = overlayEls && overlayEls.frame && overlayEls.frame.contentWindow;
+      const catchProbe = catchWin && catchWin.__ring2;
+      if (catchProbe && typeof catchProbe.handoffPhase === 'function' && catchProbe.handoffPhase() === 'hold') {
+        const catchMsg = buildTwinRetargetMessage(stagedHanded);
+        if (catchMsg) {
+          catchMsg.arrival = true;
+          catchWin.postMessage(catchMsg, '*');
+          window.__mapProbe.gateRetarget = { z: stagedHanded.z, at: nowMs() };
+        }
+      }
+    }
+  } catch { /* adopted catch-up is best-effort */ }
   // EASED S STREAM: post the follower (one eased step per animation frame,
   // ~120ms), never the raw per-notch law — the twin's melt reads what we post.
   // stagedS itself stays exact for the probe/commit/laws. A re-emit forced by
@@ -6101,16 +6132,30 @@ function shellRetargetable(h3) {
  * via retarget — the twin re-pins its hold pose while tiles/details stream
  * in (selective update, no shell reboot). False when there is no warm
  * shell (different hotspot, no boot, dead frame) or the shell already left
- * the retarget window (loading/past-hold) — the caller navigates. A shell
- * that matched an earlier pin re-arms on the retarget (twin-side), so reuse
- * never strands on a stale grant. */
+ * the retarget window (live probe, phase past hold — its range is stale, so
+ * the caller navigates). A shell that is still LOADING is adopted (true, no
+ * navigation, no pin yet): the gate catch-up in driveStagedOverlayInner pins
+ * the arrival frame the moment it turns retargetable, so one scroll-in never
+ * navigates twice. A shell that matched an earlier pin re-arms on the
+ * retarget (twin-side), so reuse never strands on a stale grant. */
 function reuseWarmTwin(h3, frame) {
   try {
     if (!earlyTwinArmed || !twinBootKey || twinBootKey !== h3) return false;
-    if (!shellRetargetable(h3)) return false;
     if (!overlayEls || !overlayEls.frame) return false;
     const win = overlayEls.frame.contentWindow;
     if (!win) return false;
+    // ADOPT-LOADING: the shell for this hotspot is still booting (no probe
+    // yet) — adopt it anyway and skip the navigation. A second navigation in
+    // one scroll-in reboots the shell mid-dive.
+    if (!shellRetargetable(h3)) {
+      let booting = false;
+      try {
+        const probe = win.__ring2;
+        booting = !probe || typeof probe.handoffPhase !== 'function';
+      } catch { booting = true; } // unreadable shell reads as still booting: adopt
+      if (!booting) return false; // provably past hold: stale range — caller navigates
+      return true; // adopted while loading: no navigation, the pin lands at the gate
+    }
     const msg = buildTwinRetargetMessage(frame);
     if (!msg) return false;
     // CONTENT-READY: this pin IS the arrival — it flips the twin's arrival
