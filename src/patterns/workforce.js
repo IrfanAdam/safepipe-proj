@@ -1,4 +1,31 @@
-import { memberRow, tabStrip } from './_shim.js';
+import { Tag } from '../components/tag.js';
+import { Tab } from '../components/tab.js';
+import { ListRow } from '../components/list-row.js';
+import { filterStaff } from '../logic/workforce.js';
+
+/* Task 5 integration: member rows via Plan A ListRow, tabs/pills via Tab/Tag,
+ * search via Plan C filterStaff. Legacy hooks preserved: .sp-member wrapper
+ * with data-member, .sp-tabs wrapper with data-tab index, .sp-pill class.
+ * Workload display keeps fixture values (fig-verbatim "In progress N WOs,
+ * M tasks"); directory search is logic-backed. */
+
+function pill(text, kind = '') {
+  return Tag({ label: String(text), tone: kind || 'neutral' })
+    .replace('class="spc-tag', `class="sp-pill ${kind} spc-tag`.replace('  ', ' '));
+}
+
+function tabStrip(tabs, active = 0) {
+  return `<div class="sp-tabs" role="tablist">${tabs.map((t, i) =>
+    Tab({ label: t, selected: i === active })
+      .replace('data-tab data-variant', `data-tab="${i}" data-variant`)).join('')}</div>`;
+}
+
+function memberRow(m) {
+  return `<div class="sp-member" data-member="${m.name}">
+    <span class="sp-avatar" aria-hidden="true"></span>
+    ${ListRow({ title: m.name, meta: `${m.role} · ${m.location}`, chips: [`In progress ${m.workload.wos} WOs, ${m.workload.tasks} tasks`], trailing: '' })}
+  </div>`;
+}
 
 export function renderWorkforce(root, fx) {
   const total = fx.staffTotal;
@@ -22,8 +49,10 @@ export function renderWorkforce(root, fx) {
   const profileEl = root.querySelector('#wf-profile');
   const q = root.querySelector('#wf-q');
   function drawList(filter = '') {
-    const list = fx.staff.filter(m => (m.name + m.role).toLowerCase().includes(filter.toLowerCase()));
+    const list = filterStaff(fx.staff, { query: filter });
     membersEl.innerHTML = list.map(memberRow).join('') || '<p class="sp-meta">No members match.</p>';
+    // ListRow titles render as anchors — keep row clicks in-app, never navigating.
+    membersEl.querySelectorAll('.spc-list-row-title').forEach(a => a.addEventListener('click', (e) => e.preventDefault()));
     membersEl.querySelectorAll('.sp-member').forEach(el => el.addEventListener('click', () => {
       active = fx.staff.find(m => m.name === el.dataset.member);
       membersEl.querySelectorAll('.sp-member').forEach(x => x.classList.toggle('sel', x === el));
@@ -33,10 +62,10 @@ export function renderWorkforce(root, fx) {
   }
   function drawProfile() {
     profileEl.innerHTML = `<div class="sp-prof-top"><span class="sp-sq"></span><span class="sp-sq"></span></div>
-      <div class="sp-prof-photo"><span class="sp-avatar big"></span><span class="sp-pill">OQ valid</span></div>
+      <div class="sp-prof-photo"><span class="sp-avatar big"></span>${pill('OQ valid', '')}</div>
       <div class="sp-prof-id">
       <h2>${active.name}</h2><p class="sp-meta">${active.certs} Certificates · ${active.location}</p>
-      <p><span class="sp-pill">OQ valid</span> <span class="sp-pill">Available</span></p>
+      <p>${pill('OQ valid', '')} ${pill('Available', '')}</p>
       <p class="sp-meta">${active.exp} · ${active.role}</p>
       <p class="sp-member-work">In progress ${active.workload.wos} WOs, ${active.workload.tasks} tasks</p></div>`;
   }

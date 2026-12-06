@@ -1,10 +1,36 @@
-import { pill, sectionBlock, tabStrip } from './_shim.js';
-import { FORMS } from '../logic/inspections.js';
+import { Tag } from '../components/tag.js';
+import { Tab } from '../components/tab.js';
+import { Card } from '../components/card.js';
+import { FORMS, getForm, answerQuestionnaire } from '../logic/inspections.js';
+
+/* Task 5 integration: pills/tabs/sections via Plan A Tag/Tab/Card;
+ * questionnaire counts via Plan C inspections logic (FORMS table +
+ * answerQuestionnaire). Legacy hooks preserved: .sp-tabs wrapper with
+ * data-tab index, .sp-pill/.sp-chip classes, #v-qlist .sp-section rows. */
+
+function pill(text, kind = '') {
+  return Tag({ label: String(text), tone: kind || 'neutral' })
+    .replace('class="spc-tag', `class="sp-pill ${kind} spc-tag`.replace('  ', ' '));
+}
+
+function tabStrip(tabs, active = 0) {
+  return `<div class="sp-tabs" role="tablist">${tabs.map((t, i) =>
+    Tab({ label: t, selected: i === active })
+      .replace('data-tab data-variant', `data-tab="${i}" data-variant`)).join('')}</div>`;
+}
+
+function sectionBlock(title, body) {
+  return Card({ title, body, variant: 'inspection' });
+}
 
 function qInput(q) {
-  if (q.type === 'boolean') return `<span class="sp-chip">Yes</span> <span class="sp-chip">No</span>`;
+  if (q.type === 'boolean') return [true, false].map(v =>
+    Tag({ label: v ? 'Yes' : 'No', variant: 'toggle', pressed: false })
+      .replace('class="spc-tag', 'class="sp-chip spc-tag')).join(' ');
   if (q.type === 'choice' || q.type === 'evaluation')
-    return (q.options || []).map(o => `<span class="sp-chip">${o}</span>`).join(' ');
+    return (q.options || []).map(o =>
+      Tag({ label: o, variant: 'toggle', pressed: false })
+        .replace('class="spc-tag', 'class="sp-chip spc-tag')).join(' ');
   if (q.type === 'textarea') return `<textarea placeholder="${q.label}" aria-label="${q.label}"></textarea>`;
   if (q.type === 'mileage') return `<input value="" placeholder="mi" aria-label="${q.label}" />`;
   return `<input value="" placeholder="${q.label}" aria-label="${q.label}" />`;
@@ -80,6 +106,10 @@ function pipelineQuestions(fx) {
 export function renderQuestionnairePipeline(root, fx) {
   const q = fx.questionnaire;
   const questions = pipelineQuestions(fx);
+  const formId = q?.formId && getForm(q.formId) ? q.formId : 'pipelinePatrol';
+  let answered = 0;
+  try { answered = answerQuestionnaire(formId, {}).answered; } catch { answered = 0; }
+  const pct = questions.length ? Math.round((answered / questions.length) * 100) : 0;
   root.innerHTML = `
   <div class="sp-ops">
     <div class="sp-ops-left">
@@ -93,8 +123,8 @@ export function renderQuestionnairePipeline(root, fx) {
       <p class="sp-sys">${q.system}</p>
       <h2>${q.title}</h2>
       <p class="sp-meta">Inspector ${q.assignee} · ${questions.length} questions</p>
-      <p>${pill(`0 of ${questions.length} answered`, '')}</p>
-      <p class="sp-meta">Progress 0%</p>
+      <p>${pill(`${answered} of ${questions.length} answered`, '')}</p>
+      <p class="sp-meta">Progress ${pct}%</p>
     </aside>
   </div>`;
   const box = root.querySelector('#vq');
@@ -159,7 +189,7 @@ export function renderCalendarPopover(root, fx) {
   root.innerHTML = `
   <div class="sp-pane" role="dialog" aria-label="${c.heading}">
     <h4>${c.heading} — ${c.month}</h4>
-    <p class="sp-datebar">${c.events.map(e => `${pill(e.date === c.selected ? e.date : e.date, e.date === c.selected ? 'accent' : '')} ${e.label}`).join('<br>')}</p>
+    <p class="sp-datebar">${c.events.map(e => `${pill(e.date, e.date === c.selected ? 'accent' : '')} ${e.label}`).join('<br>')}</p>
     <p><button>Confirm ${c.selected}</button></p>
   </div>`;
 }

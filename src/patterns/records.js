@@ -1,10 +1,27 @@
-import { sectionBlock, tabStrip } from './_shim.js';
+import { Tab } from '../components/tab.js';
+import { Card } from '../components/card.js';
+
+/* Task 5 integration: tabs via Plan A Tab, sections via Plan A Card.
+ * Legacy hooks preserved: .sp-tabs wrapper with data-tab index,
+ * #rec-sections container. WO form bodies stay pattern-local (select /
+ * boolean / date / number field types exceed the Field component's
+ * input-textarea-date-readonly variants). */
 
 /* Fact-sheet records for Read-only Fig pages (CRM, FAC, Equipments, Annuals,
  * Devices, Valve box, Mapping form, Reports). Same interaction shape as
  * record.js: tab strip (Upcoming/History/Fact sheet/Constructions/Data) +
  * carousel of the first 5 sections + full section list.
  * Fixture records live in src/data/records-fixtures.json (parent wires fx). */
+
+function tabStrip(tabs, active = 0) {
+  return `<div class="sp-tabs" role="tablist">${tabs.map((t, i) =>
+    Tab({ label: t, selected: i === active })
+      .replace('data-tab data-variant', `data-tab="${i}" data-variant`)).join('')}</div>`;
+}
+
+function sectionBlock(title, body) {
+  return Card({ title, body, variant: 'inspection' });
+}
 
 function factSheet(root, rec, cls) {
   const fallback = { tabs: ['Upcoming', 'History', 'Fact sheet', 'Constructions', 'Data'], sections: [] };
@@ -50,7 +67,7 @@ export function renderMappingForm(root, fx) { factSheet(root, fx.mappingFormReco
 export function renderReports(root, fx) { factSheet(root, fx.reportsRecord, 'sp-reports'); }
 
 export function recordSectionCount(root) {
-  return [...root.querySelectorAll('#rec-sections h4')].map(h => h.textContent);
+  return [...root.querySelectorAll('#rec-sections h4, #rec-sections .spc-card-title')].map(h => h.textContent);
 }
 
 /* Data-driven work-order form bodies (WO Forms Fig page: PMP / MOC /

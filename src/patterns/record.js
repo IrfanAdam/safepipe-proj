@@ -1,4 +1,19 @@
-import { sectionBlock, tabStrip } from './_shim.js';
+import { Tab } from '../components/tab.js';
+import { Card } from '../components/card.js';
+
+/* Task 5 integration: tabs via Plan A Tab, sections via Plan A Card.
+ * Legacy hooks preserved: .sp-tabs wrapper with data-tab index,
+ * #pip-sections container; all 14 fig section titles still in DOM. */
+
+function tabStrip(tabs, active = 0) {
+  return `<div class="sp-tabs" role="tablist">${tabs.map((t, i) =>
+    Tab({ label: t, selected: i === active })
+      .replace('data-tab data-variant', `data-tab="${i}" data-variant`)).join('')}</div>`;
+}
+
+function sectionBlock(title, body) {
+  return Card({ title, body, variant: 'inspection' });
+}
 
 export function renderRecord(root, fx) {
   const rec = fx.pipRecord;
@@ -33,5 +48,5 @@ export function renderRecord(root, fx) {
 }
 
 export function pipSectionCount(root) {
-  return [...root.querySelectorAll('#pip-sections h4')].map(h => h.textContent);
+  return [...root.querySelectorAll('#pip-sections h4, #pip-sections .spc-card-title')].map(h => h.textContent);
 }
