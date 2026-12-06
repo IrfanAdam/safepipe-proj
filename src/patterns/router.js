@@ -70,8 +70,9 @@ export function startRouter(outlet, fx) {
     try {
       routes[h].render(outlet, fx);
     } catch (err) {
-      outlet.innerHTML = `<p class="sp-meta">Render error on ${h}: ${String(err)}</p>`;
-      console.error(err);
+      console.error(`[safepipe] render failed on ${h}`, err);
+      outlet.innerHTML = `<section class="sp-empty" role="alert"><h1>Something went wrong</h1><p class="sp-meta">The ${label} view failed to load.</p><button type="button" data-retry>Try again</button> <a href="#/operations">Back to Operations</a></section>`;
+      outlet.querySelector('[data-retry]')?.addEventListener('click', render, { once: true });
     }
   }
   window.addEventListener('hashchange', render);
