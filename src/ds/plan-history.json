@@ -193,6 +193,39 @@
      "state": ""
     }
    ]
+  },
+  {
+   "sha": null,
+   "date": "2026-12-06",
+   "time": "21:50",
+   "hash": "1f7e9421",
+   "sections": [
+    {
+     "head": "Task 1 — Shell + routing + fixtures ✓ done",
+     "hash": "b5d0a272",
+     "state": "1/1"
+    },
+    {
+     "head": "Task 2 — Operations work-order detail (`#/operations`) ✓ done",
+     "hash": "28f7db48",
+     "state": "1/1"
+    },
+    {
+     "head": "Task 3 — Workforce master-detail (`#/workforce`) ✓ done",
+     "hash": "494edbbb",
+     "state": "1/1"
+    },
+    {
+     "head": "Task 4 — PIP fact-sheet record (`#/pip`) + Assets (`#/assets`) ✓ done",
+     "hash": "b8b9ade7",
+     "state": "1/1"
+    },
+    {
+     "head": "Task 5 — Mobile Home (`#/home`) + integration ✓ done",
+     "hash": "8f4d2cef",
+     "state": "1/1"
+    }
+   ]
   }
  ],
  "2026-10-06_003000-ops3d-theatre-style.md": [

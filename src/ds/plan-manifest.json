@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-06T15:59:23.906Z",
+  "generated": "2026-12-06T16:21:51.048Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -20,6 +20,114 @@
     "2026-10-19_150735-changelog-readability.md"
   ],
   "commits": [
+    {
+      "sha": "d6827e3",
+      "full": "d6827e302c9c15a09cadcc6bfa3e8784c0753d1a",
+      "date": "2026-12-06",
+      "time": "21:48",
+      "subject": "chore(safepipe): drop shipped console.log spam [plan:2026-10-07_120000-safepipe-production-ready.md#task-4]",
+      "plan": "2026-10-07_120000-safepipe-production-ready.md",
+      "anchor": "task-4"
+    },
+    {
+      "sha": "b3b5418",
+      "full": "b3b541826e1b53e8d34762de55bc8191c8366a0a",
+      "date": "2026-12-06",
+      "time": "21:48",
+      "subject": "docs(plan): close Tasks 1-5, Step 0 to preamble, Due cleared, gap list resolved [plan:2026-10-05_150017-safepipe-prototype-screens.md#task-05]",
+      "plan": "2026-10-05_150017-safepipe-prototype-screens.md",
+      "anchor": "task-05"
+    },
+    {
+      "sha": "c82d28e",
+      "full": "c82d28edeae76c06c40bf5069ea59ab0a40552f7",
+      "date": "2026-12-06",
+      "time": "21:46",
+      "subject": "fix(safepipe): safe render-error card with retry [plan:2026-10-07_120000-safepipe-production-ready.md#task-3]",
+      "plan": "2026-10-07_120000-safepipe-production-ready.md",
+      "anchor": "task-3"
+    },
+    {
+      "sha": "10142c1",
+      "full": "10142c191c154b2b29b0c1d8be525ed164481dfc",
+      "date": "2026-12-06",
+      "time": "21:46",
+      "subject": "feat(safepipe): 404 for unknown routes [plan:2026-10-07_120000-safepipe-production-ready.md#task-2]",
+      "plan": "2026-10-07_120000-safepipe-production-ready.md",
+      "anchor": "task-2"
+    },
+    {
+      "sha": "e7a09ca",
+      "full": "e7a09cab86b2db82a129616416dc387fe3fc85c3",
+      "date": "2026-12-06",
+      "time": "21:45",
+      "subject": "feat(patterns): Task 5 integration — 5 screens off Plan A components + Plan C logic, shim deleted [plan:2026-10-05_150017-safepipe-prototype-screens.md#task-05]",
+      "plan": "2026-10-05_150017-safepipe-prototype-screens.md",
+      "anchor": "task-05"
+    },
+    {
+      "sha": "d1e19d8",
+      "full": "d1e19d8f4826ccc173ae56c363d0b3a27b58784a",
+      "date": "2026-12-06",
+      "time": "21:45",
+      "subject": "fix(safepipe): token compliance + focus/responsive sweep [plan:2026-10-07_120000-safepipe-production-ready.md#task-8]",
+      "plan": "2026-10-07_120000-safepipe-production-ready.md",
+      "anchor": "task-8"
+    },
+    {
+      "sha": "36aeff2",
+      "full": "36aeff24d75b91180c488e7a9840f7494b57f3ff",
+      "date": "2026-12-06",
+      "time": "21:44",
+      "subject": "fix(safepipe): rail icon fallbacks + labels [plan:2026-10-07_120000-safepipe-production-ready.md#task-7]",
+      "plan": "2026-10-07_120000-safepipe-production-ready.md",
+      "anchor": "task-7"
+    },
+    {
+      "sha": "e2f0905",
+      "full": "e2f0905906136a62a10ca63346a2f5b57d5a2804",
+      "date": "2026-12-06",
+      "time": "21:44",
+      "subject": "chore(safepipe): add npm test script [plan:2026-10-07_120000-safepipe-production-ready.md#task-1]",
+      "plan": "2026-10-07_120000-safepipe-production-ready.md",
+      "anchor": "task-1"
+    },
+    {
+      "sha": "3d97e0b",
+      "full": "3d97e0bfd58958e95956488c8ce5a6955fd024db",
+      "date": "2026-12-06",
+      "time": "21:44",
+      "subject": "fix(safepipe): drop legacy 2021/prototype chrome [plan:2026-10-07_120000-safepipe-production-ready.md#task-6]",
+      "plan": "2026-10-07_120000-safepipe-production-ready.md",
+      "anchor": "task-6"
+    },
+    {
+      "sha": "993cc81",
+      "full": "993cc81c661b7c10db64a86ef8f06e9f0b7af59e",
+      "date": "2026-12-06",
+      "time": "21:43",
+      "subject": "feat(safepipe): meta/favicon/robots/manifest hygiene [plan:2026-10-07_120000-safepipe-production-ready.md#task-5]",
+      "plan": "2026-10-07_120000-safepipe-production-ready.md",
+      "anchor": "task-5"
+    },
+    {
+      "sha": "f45943a",
+      "full": "f45943a9b02b259090da89750f96d0cd9048e121",
+      "date": "2026-12-06",
+      "time": "21:43",
+      "subject": "chore(safepipe): lock MPA entries + redirects [plan:2026-10-07_120000-safepipe-production-ready.md#task-9]",
+      "plan": "2026-10-07_120000-safepipe-production-ready.md",
+      "anchor": "task-9"
+    },
+    {
+      "sha": "89b4ea1",
+      "full": "89b4ea1204e4dd732d91678d90f34bf0f866c5eb",
+      "date": "2026-12-06",
+      "time": "21:29",
+      "subject": "docs(plan): close Task 33 + Phase 06, REF GATE 6 PASSED by owner 2026-12-06 Safari walkthrough [plan:2026-10-11_202541-ops3d-v3-realworld-iteration.md#phase-06]",
+      "plan": "2026-10-11_202541-ops3d-v3-realworld-iteration.md",
+      "anchor": "phase-06"
+    },
     {
       "sha": "1bf9816",
       "full": "1bf98162b79e056c04e094cf5fa502e7d35682f9",
@@ -7051,6 +7159,6 @@
     }
   ],
   "wip": [
-    ".hermes/plans/2026-10-11_202541-ops3d-v3-realworld-iteration.md"
+    "public/version.json"
   ]
 }
