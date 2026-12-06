@@ -388,5 +388,11 @@
   "plan": "2026-10-07_130000-safepipe-changelog.md",
   "anchor": "task-3",
   "note": "calendar weekday column (Mon/Wed/Fri, Sun-first) — landed without a trailer; graph.js calendar view was created under Task 3"
+ },
+ {
+  "sha": "67b4236",
+  "plan": "2026-10-19_150735-changelog-readability.md",
+  "anchor": "phase-14",
+  "note": "mobile-responsive gallery page — landed without a trailer; nearest owner is the changelog plan, Task 18 mobile drawer pass (phase-14)"
  }
 ]
