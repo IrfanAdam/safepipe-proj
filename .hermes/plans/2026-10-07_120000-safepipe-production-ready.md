@@ -33,7 +33,7 @@
 
 ---
 
-### Task 1: Add `test` script + baseline gates green
+### Task 1 ✓ done (e2f0905): Add `test` script + baseline gates green
 
 **Objective:** `npm test` runs the frozen 111-test suite.
 
@@ -67,7 +67,7 @@ git add package.json
 git commit -m "chore(safepipe): add npm test script [plan:2026-10-07_120000-safepipe-production-ready.md#task-1]"
 ```
 
-### Task 2: Unknown-route 404 (no silent fallback)
+### Task 2 ✓ done (10142c1): Unknown-route 404 (no silent fallback)
 
 **Objective:** Bad hashes render a real Not Found state instead of Operations.
 
@@ -125,7 +125,7 @@ git add src/patterns/router.js tests/router.test.js
 git commit -m "feat(safepipe): 404 for unknown routes [plan:2026-10-07_120000-safepipe-production-ready.md#task-2]"
 ```
 
-### Task 3: Safe render-error UI (no raw error leak)
+### Task 3 ✓ done (c82d28e): Safe render-error UI (no raw error leak)
 
 **Objective:** Pattern render failures show a friendly retry card, never raw exception text.
 
@@ -156,7 +156,7 @@ git add src/patterns/router.js
 git commit -m "fix(safepipe): safe render-error card with retry [plan:2026-10-07_120000-safepipe-production-ready.md#task-3]"
 ```
 
-### Task 4: Remove shipped `console.log` spam
+### Task 4 ✓ done (d6827e3): Remove shipped `console.log` spam
 
 **Objective:** Zero `console.log` in `src/` prod paths; errors stay `console.error`.
 
@@ -186,7 +186,7 @@ git add src/ops3d/twin.js src/ops3d/main.js
 git commit -m "chore(safepipe): drop shipped console.log spam [plan:2026-10-07_120000-safepipe-production-ready.md#task-4]"
 ```
 
-### Task 5: Meta / favicon / robots / manifest hygiene
+### Task 5 ✓ done (993cc81): Meta / favicon / robots / manifest hygiene
 
 **Objective:** Every MPA entry has description + theme-color + OG basics; repo has favicon, robots, manifest; dev harnesses are noindex.
 
@@ -238,7 +238,7 @@ git add index.html gallery.html logic.html pitch.html ops3d.html ops3d-verify.ht
 git commit -m "feat(safepipe): meta/favicon/robots/manifest hygiene [plan:2026-10-07_120000-safepipe-production-ready.md#task-5]"
 ```
 
-### Task 6: Drop legacy prototype chrome (2021 date, prototype B)
+### Task 6 ✓ done (3d97e0b): Drop legacy prototype chrome (2021 date, prototype B)
 
 **Objective:** No `2021` / `prototype B` strings in shipped UI.
 
@@ -276,7 +276,7 @@ git add index.html src/app.js
 git commit -m "fix(safepipe): drop legacy 2021/prototype chrome [plan:2026-10-07_120000-safepipe-production-ready.md#task-6]"
 ```
 
-### Task 7: Rail icons — real glyphs + a11y names
+### Task 7 ✓ done (36aeff2): Rail icons — real glyphs + a11y names
 
 **Objective:** Primary rail is usable without CSS (text fallback) and labelled for AT.
 
@@ -303,7 +303,7 @@ git add index.html src/styles/main.css
 git commit -m "fix(safepipe): rail icon fallbacks + labels [plan:2026-10-07_120000-safepipe-production-ready.md#task-7]"
 ```
 
-### Task 8: Token + responsive + a11y sweep
+### Task 8 ✓ done (d1e19d8): Token + responsive + a11y sweep
 
 **Objective:** No raw colour hex outside `design-system/tokens.css`; core screens usable at 360px and keyboard-only.
 
@@ -329,7 +329,7 @@ git add src/styles src/components gallery.css
 git commit -m "fix(safepipe): token compliance + focus/responsive sweep [plan:2026-10-07_120000-safepipe-production-ready.md#task-8]"
 ```
 
-### Task 9: Build entries + redirects decision lock
+### Task 9 ✓ done (f45943a): Build entries + redirects decision lock
 
 **Objective:** `ops3d-verify.html` and `/ops3d` deploy correctly (or are explicitly dev-only).
 
@@ -360,7 +360,7 @@ git add vite.config.js public/_redirects
 git commit -m "chore(safepipe): lock MPA entries + redirects [plan:2026-10-07_120000-safepipe-production-ready.md#task-9]"
 ```
 
-### Task 10: Full verification + manifest sync + screenshots
+### Task 10 ✓ done (f24670e): Full verification + manifest sync + screenshots
 
 **Objective:** One green pass, clean manifest, pixel evidence.
 
