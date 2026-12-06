@@ -174,16 +174,28 @@ export function matOpacity(baseOpacity, t, pitchDeg, kind) {
   return emphasisOpacity(baseOpacity, t, tiltFadeApplies(kind) ? tiltFadeForPitch(pitchDeg) : 1);
 }
 
-/* Takeover ground plate alpha for the slider's u (node-testable). CUBIC, not
- * linear: at mix 50 the plate sits at 0.125 so the satellite photo reads
- * clean at rest, and it only closes over the photo near the top of the band
- * (u=0.9 -> 0.729). Endpoints are unchanged — u=0 -> 0, u=1 -> 1 — so the
- * mix-100 takeover stays fully opaque. This is the plate's paint alpha only;
- * the takeover law, satellite-hide endpoint, emphasis and tilt merge in
- * mix.js/takeover.js are untouched. */
+/* Takeover ground plate alpha for the slider's u (node-testable).
+ *
+ * PLATEAU, not cubic. The cubic cut (u^3) still painted at 0.125 at mix 50,
+ * and a TOP capture at mix 50 measured the tint it caused: the far steppe
+ * luma fell 8.6% below the mix-0 frame, with ~half the pixels inside r<500 px
+ * darkening by a mean -7.5 luma. Even a small plate alpha composites a
+ * desaturated, darker version of the twin ground over the photo, so "almost
+ * zero" is not zero — the plate has to be OFF through the resting band.
+ *
+ * This curve holds at exactly 0 until u=0.55 and only then eases in, squared
+ * so the first paint past the band is negligible (u=0.6 -> 0.0012) and the
+ * plate stays under the photo until near the top: u=0.8 -> 0.34, u=0.9 ->
+ * 0.76. Endpoints are unchanged — u=0 -> 0, u=1 -> 1 — so the mix-100
+ * takeover stays fully opaque twin ground. This is the plate's paint alpha
+ * only; the takeover law, satellite-hide endpoint, emphasis and tilt merge
+ * in mix.js/takeover.js are untouched. */
 export function groundPlateAlpha(u) {
   const nu = Math.min(1, Math.max(0, Number(u) || 0));
-  return nu * nu * nu;
+  // smoothstep(0.55, 1, u)^2 — 0 across the resting band, 1 at the endpoint.
+  const t = Math.min(1, Math.max(0, (nu - 0.55) / 0.45));
+  const s = t * t * (3 - 2 * t);
+  return s * s;
 }
 
 /** Canvas text sprite. Returns THREE.Sprite with world-height `h`. */
@@ -1083,8 +1095,9 @@ function edgeFade(x, z) {
    * every overlay (0) — paint order alone composites, nothing writes depth.
    * Never registered for emphasis and skipped by the ring-clip pass (it IS
    * ground); visibility/opacity ride on setTakeover(u) only, and the paint
-   * alpha is groundPlateAlpha(u) — CUBIC, so the plate stays off the photo
-   * through the middle of the band instead of washing it at mix 50.
+   * alpha is groundPlateAlpha(u) — a plateau that is exactly 0 through the
+   * resting band (measured: the old u^3 cut tinted the sat photo at mix 50)
+   * and only closes over it near the top of the slider.
    *
    * SEAM TONE (Phase-03 rev): the authored palette below is the SHAPE of
    * the ground (sea / low / high), not its exposure. Its albedo is solved
@@ -1271,8 +1284,8 @@ function edgeFade(x, z) {
   /* Takeover control: u 0 = twin ground gone (satellite base), 1 = opaque
    * twin terrain. Called by the mix slider; re-applied after every rebuild.
    * u is the UNCHANGED takeover law (mix.js max-merge); only the plate's
-   * paint alpha is eased cubically, so at mix 50 the plate is 0.125 and the
-   * satellite reads clean. Alpha compositing still sums to 1: the photo
+   * paint alpha rides the plateau curve, so at mix 50 the plate is 0 and the
+   * satellite reads exactly as at mix 0. Alpha compositing still sums to 1: the photo
    * holds full paint underneath, so photo*(1-alpha) + ground*alpha. */
   function setTakeover(u) {
     const nu = Math.min(1, Math.max(0, Number(u) || 0));

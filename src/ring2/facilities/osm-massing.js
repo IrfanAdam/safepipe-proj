@@ -79,6 +79,14 @@ export const PAVING_OPACITY = 0.22;
  * (~0.16 net at centre) — a shadow hint, never a black splat. */
 export const AO_OPACITY = 0.45;
 export const AO_TEXTURE_ALPHA = 0.35;
+/* Contact-AO draw passes. three splits a transparent DoubleSide draw into two
+ * passes (back then front) unless forceSinglePass is set, which made the AO
+ * card cost two calls — the massing measured 19 draw calls, one over the
+ * documented 18. The card is a flat ground quad with no depth write, so a
+ * single double-sided pass blends identically; the soft double-sided read is
+ * kept, the second pass is not. three r170 supports this on MeshBasicMaterial
+ * (Material.forceSinglePass, WebGLRenderer.js back/front split). */
+export const AO_FORCE_SINGLE_PASS = true;
 
 function tri(ax, ay, az, bx, by, bz, cx, cy, cz, rgb, pos, col) {
   // Orient every triangle so its geometric normal faces +y (roofs/roads) or
@@ -529,6 +537,7 @@ export function buildOsmMassing(data) {
         opacity: AO_OPACITY,
         depthWrite: false,
         side: THREE.DoubleSide,
+        forceSinglePass: AO_FORCE_SINGLE_PASS,
       });
       const mesh = new THREE.Mesh(g, mat);
       mesh.name = 'osm-massing:contact-ao';
@@ -539,7 +548,7 @@ export function buildOsmMassing(data) {
     }
   }
 
-  const drawCalls = group.children.length;
+  const drawCalls = group.children.length; // every child is single-pass now: 1 child = 1 draw
   group.userData.stats = {
     buildings: data?.buildings?.length ?? 0,
     tanks: tanks.length,

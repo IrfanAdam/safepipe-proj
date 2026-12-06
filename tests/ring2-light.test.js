@@ -118,17 +118,17 @@ test('arming runs once from renderTwin, behind a flag, tolerant of mount order',
   assert.match(src, /catch \{\s*return false;\s*\}/);
 });
 
-test('ground: authored low/high bands lifted, plate law untouched', () => {
+test('ground: authored low/high bands lifted, plate alpha is a plateau', () => {
   const src = srcOf('src/ring2/overlays.js');
   assert.match(src, /low: \[0x34, 0x3a, 0x3f\]/);
   assert.match(src, /high: \[0x7a, 0x7b, 0x72\]/);
   assert.match(src, /sea: \[0x23, 0x2f, 0x38\]/, 'sea key unchanged');
   assert.match(src, /const APPLY_DERIVED_GROUND = false;/, 'derivation stays held');
-  // Cubic takeover alpha, endpoints intact.
+  // Plateau takeover alpha: OFF through the resting band, endpoints intact.
   assert.equal(groundPlateAlpha(0), 0);
-  assert.equal(groundPlateAlpha(1), 1);
-  assert.ok(Math.abs(groundPlateAlpha(0.5) - 0.125) < 1e-12);
-  assert.ok(Math.abs(groundPlateAlpha(0.9) - 0.729) < 1e-12);
+  assert.equal(groundPlateAlpha(0.5), 0, 'mix 50: plate must not paint the photo at all');
+  assert.ok(groundPlateAlpha(0.6) < 0.01, 'plate stays negligible just past the band');
+  assert.equal(groundPlateAlpha(1), 1, 'mix-100 endpoint still opaque twin ground');
   assert.equal(groundPlateAlpha('nope'), 0);
 });
 

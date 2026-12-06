@@ -1,8 +1,9 @@
 // tests/ring2-massing.test.js — pure rules + sidecar pin for the solid OSM
 // plant massing slice (Phase 01 Task 1, provisional realism).
 //
-// Pins the derivation law (heights, tank radii/heights, road widths, dedupe)
-// and the cubic ground-plate alpha, plus the shipped sidecar counts. Counts
+// Pins the derivation law (heights, tank radii/heights, road widths, dedupe),
+// the plateau ground-plate alpha, the single-pass contact AO, plus the
+// shipped sidecar counts. Counts
 // are floors, not exact brittleness — a re-run of the same snapshot must land
 // at least this plant.
 // [plan:2026-10-13_233337-ops3d-twin-work.md#phase-01]
@@ -169,12 +170,15 @@ test('ringSignature: exact duplicates match, distinct rings do not', () => {
   assert.equal(ringSignature([[1, 2]]), '1,2');
 });
 
-test('groundPlateAlpha: cubic ease — clean photo at mix 50, opaque at 100', () => {
+test('groundPlateAlpha: plateau — 0 through the resting band, opaque at 100', () => {
   assert.equal(groundPlateAlpha(0), 0);
-  assert.equal(groundPlateAlpha(0.5), 0.125); // mix 50: satellite reads clean
+  // Measured defect: the old u^3 cut painted 0.125 at mix 50 and tinted the
+  // satellite (far-steppe luma -8.6%, r<500 px mean -7.5). Zero, not small.
+  assert.equal(groundPlateAlpha(0.5), 0);
+  assert.ok(groundPlateAlpha(0.6) < 0.01, 'just past the band the plate is negligible');
+  assert.ok(groundPlateAlpha(0.9) > 0.7, 'plate closes over the photo near the top');
   assert.equal(groundPlateAlpha(1), 1); // endpoint still opaque twin ground
-  assert.ok(Math.abs(groundPlateAlpha(0.9) - 0.729) < 1e-12);
-  assert.ok(groundPlateAlpha(0.25) < 0.25, 'cubic must sit under the old linear plate');
+  assert.ok(groundPlateAlpha(0.25) < 0.25, 'plate must sit under the old linear law too');
   // Clamping: garbage/out-of-range stays bounded to the endpoints.
   assert.equal(groundPlateAlpha(-5), 0);
   assert.equal(groundPlateAlpha(9), 1);
@@ -185,6 +189,24 @@ test('groundPlateAlpha: cubic ease — clean photo at mix 50, opaque at 100', ()
     assert.ok(a >= prev, `plate alpha must be monotone at ${i}%`);
     prev = a;
   }
+});
+
+test('contact AO: forceSinglePass keeps the double-sided decal at one draw', () => {
+  const src = readFileSync(
+    new URL('../src/ring2/facilities/osm-massing.js', import.meta.url), 'utf8',
+  );
+  // three splits a transparent DoubleSide draw into back+front passes unless
+  // forceSinglePass is set; that second pass made the massing 19 calls.
+  assert.match(src, /export const AO_FORCE_SINGLE_PASS = true;/);
+  assert.match(src, /forceSinglePass: AO_FORCE_SINGLE_PASS/);
+  // The look is untouched: soft (transparent, no depth write), double-sided,
+  // still the last paint under the solids.
+  const ao = src.slice(src.indexOf('function makeContactAoTexture'), src.indexOf('const drawCalls = group.children.length'));
+  assert.match(ao, /transparent: true/);
+  assert.match(ao, /depthWrite: false/);
+  assert.match(ao, /side: THREE\.DoubleSide/);
+  assert.match(src, /mesh\.renderOrder = -1\.5;/);
+  assert.match(src, /opacity: AO_OPACITY/);
 });
 
 test('sidecar: shipped plant counts + every entry stamped', () => {
