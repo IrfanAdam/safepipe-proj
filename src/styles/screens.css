@@ -64,7 +64,7 @@ body { background: var(--sp-bg) !important; color: var(--sp-ink); }
 .sp-pane { border-top: 1px solid var(--sp-line); padding-top: 10px; font-size: 13px; color: var(--sp-muted); }
 .sp-pill { font-size: 11px; border: 1px solid var(--sp-line); border-radius: 99px; padding: 2px 9px; color: var(--sp-muted); }
 .sp-sq { width: 14px; height: 14px; border: 1px solid var(--sp-line); border-radius: 4px; background: var(--sp-surface); display: inline-block; }
-.sp-sq.dark { background: #111; }
+.sp-sq.dark { background: var(--sp-neutral-10); }
 .sp-wo-top { display: flex; justify-content: space-between; }
 .sp-wo-actions { display: flex; gap: 6px; }
 .sp-wf { display: grid; grid-template-columns: 1.2fr 1fr; gap: 14px; }
@@ -101,3 +101,22 @@ body { background: var(--sp-bg) !important; color: var(--sp-ink); }
 .sp-wo-mini a { color: var(--sp-accent); font-size: 13px; }
 #sp-theme-toggle { background: var(--sp-surface); border: 1px solid var(--sp-line); border-radius: 9px; color: var(--sp-ink); padding: 6px 10px; cursor: pointer; font-size: 14px; line-height: 1; }
 @media (max-width: 900px) { .sp-ops, .sp-wf { grid-template-columns: 1fr; } .sp-assets .sp-grid { grid-template-columns: 1fr; } }
+/* Task 8: keyboard focus — rail links, buttons, chips, cards, theme toggle (additive). */
+.sp-rail a:focus-visible, .sp-rail-more > summary:focus-visible,
+.sp-mapbar button:focus-visible, .sp-toolbar button:focus-visible, .sp-searchrow button:focus-visible,
+.sp-tabs button:focus-visible, .sp-chip:focus-visible, .sp-card:focus-visible,
+.sp-member:focus-visible, .sp-asset:focus-visible, .sp-eq:focus-visible,
+.sp-home-tabs button:focus-visible, #sp-theme-toggle:focus-visible,
+.sp-wo-mini a:focus-visible { outline: 2px solid var(--sp-accent); outline-offset: 2px; }
+/* Task 8: 360px — no horizontal scroll, tight grids stack. */
+@media (max-width: 480px) {
+  .sp-shell { grid-template-columns: 52px minmax(0, 1fr); }
+  .sp-main, .sp-outlet { min-width: 0; }
+  .sp-outlet { padding: 12px; }
+  .sp-outlet > * { min-width: 0; max-width: 100%; }
+  .sp-cards4 { grid-template-columns: repeat(2, 1fr); }
+  .sp-times { grid-template-columns: 1fr; }
+  .sp-phone { width: 100%; border-radius: 16px; padding: 10px; }
+  .sp-mapbar, .sp-toolbar, .sp-searchrow { flex-wrap: wrap; }
+  .sp-carousel { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
+}
