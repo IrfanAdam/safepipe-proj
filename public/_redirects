@@ -2,5 +2,7 @@
 /logic.html  /logic.html  200
 /pitch.html  /pitch.html  200
 /gallery.html  /gallery.html  200
+/ops3d.html  /ops3d.html  200
+/ops3d-verify.html  /ops3d-verify.html  200
 /fig/*  /fig/:splat  200
 /*  /index.html  200

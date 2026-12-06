@@ -89,6 +89,7 @@ export default defineConfig({
       logic: resolve(__dirname, 'logic.html'),
       pitch: resolve(__dirname, 'pitch.html'),
       ops3d: resolve(__dirname, 'ops3d.html'),
+      ops3dVerify: resolve(__dirname, 'ops3d-verify.html'),
       map: resolve(__dirname, 'ops3d-map.html'),
       ring2: resolve(__dirname, 'ops3d-ring2.html'),
       changelog: resolve(__dirname, 'changelog.html'),
