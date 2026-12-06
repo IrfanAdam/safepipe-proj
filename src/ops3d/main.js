@@ -14,8 +14,7 @@ if (!el) throw new Error('ops3d dev harness: #ops3d-dev missing');
 const site = resolveSite(null, new URLSearchParams(window.location.search).get('site'));
 window.__twin = createTwin(el, {
   site,
-  // eslint-disable-next-line no-console
-  onSelect: (id) => console.log('[ops3d] select', id),
+  onSelect: () => {},
 });
 
 // Satellite base + crossfade (tokenless open-source base, always attempted).

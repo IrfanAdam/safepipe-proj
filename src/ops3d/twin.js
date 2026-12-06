@@ -46,10 +46,7 @@ export function createTwin(container, opts = {}) {
   if (getComputedStyle(container).position === 'static') container.style.position = 'relative';
   let current = opts.feed ?? loadFeed();
   const onSelect = opts.onSelect ?? (() => {});
-  const onCreateWO =
-    opts.onCreateWO ??
-    // eslint-disable-next-line no-console
-    ((id) => console.log('[ops3d] create WO for', id));
+  const onCreateWO = opts.onCreateWO ?? (() => {});
 
   const params = new URLSearchParams(window.location.search);
   const postEnabled = params.get('post') !== '0';
@@ -79,8 +76,6 @@ export function createTwin(container, opts = {}) {
   const terrain = buildTerrain(scene);
   const structures = buildStructures(scene, current, layout);
   const beacons = buildBeacons(scene, current, layout);
-  // eslint-disable-next-line no-console
-  console.log('[ops3d]', network.stats);
 
   const byId = () => new Map(current.map((a) => [a.assetId, a]));
   const gridfloor = buildGridFloor(scene);
