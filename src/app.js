@@ -8,10 +8,8 @@ const allFx = { ...fx, ...variantFx, ...recordsFx };
 const d = new Date();
 try {
   const el = document.getElementById('sp-date');
-  if (el && el.textContent.includes('2021')) {
-    el.textContent = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'Short', year: 'numeric' });
-  }
-} catch { /* keep legacy date */ }
+  if (el) el.textContent = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+} catch { /* date optional */ }
 
 startRouter(document.getElementById('outlet'), allFx);
 
