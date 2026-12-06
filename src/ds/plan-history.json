@@ -501,6 +501,64 @@
     }
    ],
    "time": "13:00"
+  },
+  {
+   "sha": null,
+   "date": "2026-12-06",
+   "time": "22:13",
+   "hash": "92bf2ff1",
+   "sections": [
+    {
+     "head": "Task 1 ✓ done (e2f0905): Add `test` script + baseline gates green",
+     "hash": "e036b31a",
+     "state": "1/1"
+    },
+    {
+     "head": "Task 2 ✓ done (10142c1): Unknown-route 404 (no silent fallback)",
+     "hash": "eea77e2b",
+     "state": "1/1"
+    },
+    {
+     "head": "Task 3 ✓ done (c82d28e): Safe render-error UI (no raw error leak)",
+     "hash": "41fe671b",
+     "state": "1/1"
+    },
+    {
+     "head": "Task 4 ✓ done (d6827e3): Remove shipped `console.log` spam",
+     "hash": "a338c131",
+     "state": "1/1"
+    },
+    {
+     "head": "Task 5 ✓ done (993cc81): Meta / favicon / robots / manifest hygiene",
+     "hash": "20cef212",
+     "state": "1/1"
+    },
+    {
+     "head": "Task 6 ✓ done (3d97e0b): Drop legacy prototype chrome (2021 date, prototype B)",
+     "hash": "41548895",
+     "state": "1/1"
+    },
+    {
+     "head": "Task 7 ✓ done (36aeff2): Rail icons — real glyphs + a11y names",
+     "hash": "c406d827",
+     "state": "1/1"
+    },
+    {
+     "head": "Task 8 ✓ done (d1e19d8): Token + responsive + a11y sweep",
+     "hash": "041dd55a",
+     "state": "1/1"
+    },
+    {
+     "head": "Task 9 ✓ done (f45943a): Build entries + redirects decision lock",
+     "hash": "cccf63fb",
+     "state": "1/1"
+    },
+    {
+     "head": "Task 10 ✓ done (f24670e): Full verification + manifest sync + screenshots",
+     "hash": "c5858adb",
+     "state": "1/1"
+    }
+   ]
   }
  ],
  "2026-10-07_130000-safepipe-changelog.md": [
