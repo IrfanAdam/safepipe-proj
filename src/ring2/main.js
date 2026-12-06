@@ -23,6 +23,7 @@ import { applyTwinToMap, assertTerrainVex, pitchForPose, bearingForPose, groundR
 import { createOverlayTwin } from './overlays.js';
 import * as THREE from 'three';
 import { buildT0, buildT1, buildBackdrops } from './facilities/index.js';
+import { mountOsmMassing, hideBuildingHairlines } from './facilities/osm-massing.js';
 import { sampleH } from './field.js';
 import { mountVectorsFromData } from './vectors.js';
 import { mountMixBar, loadMix } from './mix.js';
@@ -513,9 +514,21 @@ async function boot() {
         try {
           twin.addEmphasisMats?.(h?.materials ?? []);
         } catch { /* emphasis registration never breaks boot */ }
+        // When solid massing mounted first, retire the 1-px building
+        // outlines now (road centre lines stay as markings).
+        hideBuildingHairlines(twin.scene);
       })
       .catch(() => {});
   } catch { /* vectors never break boot */ }
+  // Phase-01 realism slice: the full solid plant from OSM — 968 building
+  // prisms, 108 missing tanks, road ribbons, industrial paving — as one
+  // merged tier-stamped group. Best-effort (missing sidecar = no-op), gated
+  // at the pure-satellite endpoint, and deliberately NOT emphasis-registered:
+  // like the facilities it stays solid at mix > 0.
+  // [plan:2026-10-13_233337-ops3d-twin-work.md#phase-01]
+  try {
+    mountOsmMassing(twin.scene).catch(() => {});
+  } catch { /* massing never breaks boot */ }
   // Phase-02 T0 structures: parametric tanks/trains/racks on board seeds
   // (board F1+S1–S6). Additive group — facilities never break boot.
   // [plan:2026-10-11_202541-ops3d-v3-realworld-iteration.md#phase-02]

@@ -123,6 +123,18 @@ export function matOpacity(baseOpacity, t, pitchDeg, kind) {
   return emphasisOpacity(baseOpacity, t, tiltFadeApplies(kind) ? tiltFadeForPitch(pitchDeg) : 1);
 }
 
+/* Takeover ground plate alpha for the slider's u (node-testable). CUBIC, not
+ * linear: at mix 50 the plate sits at 0.125 so the satellite photo reads
+ * clean at rest, and it only closes over the photo near the top of the band
+ * (u=0.9 -> 0.729). Endpoints are unchanged — u=0 -> 0, u=1 -> 1 — so the
+ * mix-100 takeover stays fully opaque. This is the plate's paint alpha only;
+ * the takeover law, satellite-hide endpoint, emphasis and tilt merge in
+ * mix.js/takeover.js are untouched. */
+export function groundPlateAlpha(u) {
+  const nu = Math.min(1, Math.max(0, Number(u) || 0));
+  return nu * nu * nu;
+}
+
 /** Canvas text sprite. Returns THREE.Sprite with world-height `h`. */
 
 /* Auto-redrape settle rule (slide smoothing, node-testable). The DEM
@@ -977,7 +989,9 @@ function edgeFade(x, z) {
    * scene lights. renderOrder -5: after the outside mask (-10), before
    * every overlay (0) — paint order alone composites, nothing writes depth.
    * Never registered for emphasis and skipped by the ring-clip pass (it IS
-   * ground); visibility/opacity ride on setTakeover(u) only.
+   * ground); visibility/opacity ride on setTakeover(u) only, and the paint
+   * alpha is groundPlateAlpha(u) — CUBIC, so the plate stays off the photo
+   * through the middle of the band instead of washing it at mix 50.
    *
    * SEAM TONE (Phase-03 rev): the authored palette below is the SHAPE of
    * the ground (sea / low / high), not its exposure. Its albedo is solved
@@ -1126,7 +1140,7 @@ function edgeFade(x, z) {
     groundMesh.renderOrder = -5;
     groundMesh.frustumCulled = false;
     groundMesh.visible = lastU > 0.003;
-    groundMat.opacity = lastU;
+    groundMat.opacity = groundPlateAlpha(lastU);
     group.add(groundMesh);
   }
 
@@ -1146,7 +1160,7 @@ function edgeFade(x, z) {
       groundMesh = null;
       groundMat = null;
       buildTwinGround();
-      if (groundMat) groundMat.opacity = lastU;
+      if (groundMat) groundMat.opacity = groundPlateAlpha(lastU);
       if (groundMesh) groundMesh.visible = lastU > 0.003;
       return true;
     } catch {
@@ -1157,7 +1171,11 @@ function edgeFade(x, z) {
     onPhotoTone(() => { rederiveGroundTone(); });
   } catch { /* tone feed is cosmetic */ }
   /* Takeover control: u 0 = twin ground gone (satellite base), 1 = opaque
-   * twin terrain. Called by the mix slider; re-applied after every rebuild. */
+   * twin terrain. Called by the mix slider; re-applied after every rebuild.
+   * u is the UNCHANGED takeover law (mix.js max-merge); only the plate's
+   * paint alpha is eased cubically, so at mix 50 the plate is 0.125 and the
+   * satellite reads clean. Alpha compositing still sums to 1: the photo
+   * holds full paint underneath, so photo*(1-alpha) + ground*alpha. */
   function setTakeover(u) {
     const nu = Math.min(1, Math.max(0, Number(u) || 0));
     // Settle stamp: a VALUE change means the slider/orbit is still moving
@@ -1167,7 +1185,7 @@ function edgeFade(x, z) {
     lastSlideAt = Date.now();
     lastU = nu;
     if (groundMesh) groundMesh.visible = lastU > 0.003;
-    if (groundMat) groundMat.opacity = lastU;
+    if (groundMat) groundMat.opacity = groundPlateAlpha(lastU);
     return nu;
   }
 

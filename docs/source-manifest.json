@@ -161,6 +161,64 @@
       "license": "Esri terms of use — https://www.esri.com/en-us/legal/terms/full-master-agreement (keyless basemap services, stream-only, no redistribution; tiles are a live dependency, not repo content)",
       "attribution": "Imagery © Esri, Maxar, Earthstar Geographics; Reference © Esri, HERE, Garmin, © OpenStreetMap contributors — rendered in-app attribution strip (TILE_ATTRIBUTION in src/ring2/mapbase.js and src/ops3d/sat-base.js)",
       "code": "src/ring2/mapbase.js (MapLibre owns ALL ground: Esri imagery + Terrarium raster-dem 3D terrain + hillshade + reference labels, shared VEX=1.0; twin renders overlays only)"
+    },
+    {
+      "name": "OSM plant massing 2026-12-06 (building prisms, storage tanks, road ribbons, industrial paving)",
+      "source": "Derived from the same cached Overpass snapshot as public/data/sangachal-vectors.json (public/data/osm-sangachal.json, way ids joined to the compact clipped world pts)",
+      "raw_inputs": [
+        "public/data/osm-sangachal.json",
+        "public/data/sangachal-vectors.json"
+      ],
+      "output": "public/data/sangachal-massing.json",
+      "osm_base_timestamp": "2026-10-12T12:50:21Z",
+      "processed": "2026-12-06",
+      "license": "Open Database License (ODbL) 1.0 — https://opendatacommons.org/licenses/odbl/",
+      "attribution": "© OpenStreetMap contributors",
+      "counts": {
+        "buildings": 968,
+        "tanks": 108,
+        "roads": 1097,
+        "paving": 179,
+        "total": 2352
+      },
+      "tiers": {
+        "buildings": {
+          "derived": 657,
+          "approximated": 311
+        },
+        "tanks": {
+          "derived": 3,
+          "approximated": 105
+        },
+        "roads": {
+          "approximated": 1097
+        },
+        "paving": {
+          "derived": 179
+        }
+      },
+      "rules": {
+        "building_height": "building:levels × floor (industrial/manufacture/hangar 4.5 m, else 3.2 m); raw height honoured when present; else area/type approximation (small <300 m² -> 4 m, industrial 6/9/12 m by area, other 6/9 m, cap 14 m)",
+        "tank_radius": "sqrt(footprint area / pi)",
+        "tank_height": "building:levels × 4.5 m when tagged; else r<15 -> 8 m, r<30 -> 12 m, r<60 -> 20 m, else 24 m",
+        "tank_dedupe": "centroid within 25 m of a dims.js tank/sphere anchor is dropped",
+        "road_width": "motorway/trunk/primary(+links) 12 m, secondary 9 m, tertiary 7.5 m, unclassified/residential 6 m, living_street 5 m, service 4.5 m, track 3.5 m, footway/path 2 m, steps 1.5 m",
+        "paving": "raw landuse in industrial/commercial/garages/farmyard/construction/greenfield/quarry",
+        "built_footprint_exclusion": "5 halls + admin + 10 camp units, 8 m margin"
+      },
+      "steps": [
+        "join compact building/road/landuse features to raw OSM way tags by id",
+        "project raw tank geometry lon/lat -> world metres via src/ring2/site.js geoToWorld; keep centroids inside DISC_R",
+        "derive heights (building:levels or area/type approximation) and widths (highway class) — every approximated number stamped approximated",
+        "exclude the 5 halls + admin + 10 camp footprints already built by facilities/dims.js and tanks within 25 m of the 14 accurate dims.js anchors",
+        "emit public/data/sangachal-massing.json (boot vector asset left byte-identical)"
+      ],
+      "limitations": [
+        "no surveyed heights: only the raw building:levels tag is measured; all other heights are area/type approximations capped at 14 m",
+        "tank radii are equal-area discs from footprint area; tank heights are a radius table, not measured",
+        "road widths are class defaults (source has 46 lane tags, 0 width tags); no lane-level geometry",
+        "paving is landuse polygons only — no verified surface material"
+      ]
     }
   ]
 }
