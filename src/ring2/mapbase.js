@@ -19,6 +19,7 @@ export { MAP_INPUT_HANDLERS, assertMapNonInteractive };
 import { waitForSized } from './sizeGate.js';
 import { ctxLive, ctxLost, ctxRestored, noteTileErr, noteTileOk } from './ctxmon.js';
 import { photoStats, setPhotoTone, getPhotoTone } from './tone.js';
+import { PIXEL_RATIO_CAP, resolvePixelRatio } from './perf-budgets.js';
 
 /* Keyless tile endpoints. Imagery has TWO hosts for the same Esri
  * service: some Safari setups (content blockers) kill tile subresources on
@@ -654,7 +655,7 @@ export async function mountMapBase(el, opts = {}) {
         // devicePixelRatio scaling means width != clientWidth; only kick
         // when the canvas is clearly stale (half size or less of container
         // times dpr) to avoid resize loops on hidpi.
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const dpr = resolvePixelRatio(window.devicePixelRatio || 1, PIXEL_RATIO_CAP);
         if (c.width < (elW * dpr) / 2 || c.height < (elH * dpr) / 2) return true;
       }
       return false;

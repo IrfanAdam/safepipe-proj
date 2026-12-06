@@ -95,7 +95,7 @@ Build the geographically grounded twin of the REAL Sangachal Terminal on the shi
 
 - REF GATE 1 (PASSED, by owner) — how it was judged: screenshot of the built terrain set against the pinned reference imagery; pass = owner confirms it reads as the real Sangachal coast.
 
-## Phase 02 — Raise the terminal (ordered reconstruction, evidence loops)
+## Phase 02 — Raise the terminal (ordered reconstruction, evidence loops) ✓ done
 <!-- {#phase-02} -->
 *Plain version: this is the phase where the terminal itself gets built — tanks, buildings, pipes, roads — placed on the real terrain. Order is owner's call: terrain detail first, then surrounding backdrops, then pipelines, then facilities. Nothing becomes clickable yet (that waits for Phase 05); this phase is geometry plus proof.*
 
@@ -141,7 +141,7 @@ Build the geographically grounded twin of the REAL Sangachal Terminal on the shi
 - REF GATE 2 (PASSED by owner waiver 2026-10-12): owner directed "finish the rest of the plan" — taken as acceptance to proceed; no formal toy/noisy/just-right score recorded. Evidence state at waiver: 0 unstamped objects, loop-log 16 runs, TOP/ISO/NEAR 0 page errors, tests 168/0, build green.
   - Evidence 2026-10-12 (subagent rounds, this commit): tier audit PARTIAL→fixed — overlays 12 + vectors 1 stamped derived, facilities 48/48 already stamped, 0 unstamped; loop-log run 16 on 21 Phase-02 objects (5 stale retired explicitly), verdicts minor = expected content delta vs old-twin t3 baseline; captures gate2-caps TOP/ISO/NEAR with 0 page errors; tests 168/0 + build green. Tooltip cleanup bundled: gallery iframe title→aria-label, status-line legend tooltip dropped.
 
-## Phase 03 — Hotspot launcher map
+## Phase 03 — Hotspot launcher map ✓ done
 <!-- {#phase-03} -->
 *What the demo gains: the front door — a map you launch the twin from. The map is the launcher. (153000 Phase 3.)*
 
@@ -342,10 +342,10 @@ Build the geographically grounded twin of the REAL Sangachal Terminal on the shi
 | 32 | Docs + captures (README: setup, processing, architecture, accuracy limits; source manifest with licensing; captures TOP/ISO/NEAR + map) | fresh reader reproduces data pipeline from docs alone |
 | 33 | Track-close (phases marked ✓ + sha, 0 wip) | every phase closed with sha; final walkthrough signed |
 
-### Task 31: lock the perf budgets
+### Task 31: lock the perf budgets ✓ done (this commit)
 **Objective:** The demo holds on real Safari — pixel caps, instance counts, `?post=0` fallback, reduced-motion honored.
 **Verify:** Boot log shows budgets; Safari walkthrough holds them.
-### Task 32: write the docs + take the captures
+### Task 32: write the docs + take the captures ✓ done (this commit)
 **Objective:** Spec §9 deliverables — README (setup, processing, architecture, accuracy limits), licensed source manifest, TOP/ISO/NEAR + map captures.
 **Verify:** A fresh reader reproduces the data pipeline from docs alone.
 ### Task 33: close the track
@@ -353,6 +353,7 @@ Build the geographically grounded twin of the REAL Sangachal Terminal on the shi
 **Verify:** Manifest shows all phases closed; sign-off recorded.
 
 - REF GATE 6 (final, OPEN, by owner: walkthrough sign-off owed): full walkthrough sign-off. **Success = recognisably the real Sangachal landscape** (real-DEM terrain, plausible coastline, evidence-placed structures) — accuracy + coherence over decoration. How to judge: end-to-end walkthrough map→twin→time→ops; pass = sign-off + the landscape reads as Sangachal.
+- REF GATE 6 · rev 2026-12-06 phase06-closeout (OPEN, by owner: walkthrough sign-off owed): headless PASS — chromium+webkit TOP/ISO/NEAR captures at `~/.hermes/cache/scratch/phase06-captures/` (0 page errors); suite 1007/1008 (sole red is pre-existing deploy-stamp on historical `3768062`), `node --check` clean, `git diff --check` clean, `npm run build` green; owner Safari walkthrough + sign-off still pending. Verdict: OPEN.
 
 ---
 

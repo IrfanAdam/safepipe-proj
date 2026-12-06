@@ -33,6 +33,7 @@ import { MAP_MAX_PITCH_DEG, MAP_TRUE_FOV_DEG, TWIN_MIN_RANGE_M, TWIN_MAX_RANGE_M
 import { sampleH, sampleSource, onStatus, getStatus } from './field.js';
 import { DRAPE_LIFTS, RIM_FADE_IN, RIM_TILT_GAIN } from './drape.js';
 import { ringRevealForProgress, TWIN_CONTENT_SAMPLE_N, TWIN_CONTENT_MID_DIV, TWIN_RGBA_STRIDE, TWIN_PIXEL_FIRST, TWIN_PIXEL_STEP, twinContentFromRgba } from './sector.js';
+import { PIXEL_RATIO_CAP, resolvePixelRatio } from './perf-budgets.js';
 import { TIER } from './facilities/dims.js';
 import { srgb255ToLinear, meanIrradiance, deriveGroundPalette, getPhotoTone, onPhotoTone } from './tone.js';
 
@@ -285,7 +286,7 @@ export function createOverlayTwin(container, opts = {}) {
     throw err;
   }
   renderer.setClearColor(0x000000, 0); // transparent: map shows through
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio ?? 1, 2));
+  renderer.setPixelRatio(resolvePixelRatio(window.devicePixelRatio ?? 1, PIXEL_RATIO_CAP));
   const canvas = renderer.domElement;
   canvas.style.position = 'absolute';
   canvas.style.inset = '0';

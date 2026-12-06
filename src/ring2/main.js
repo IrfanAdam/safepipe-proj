@@ -52,6 +52,20 @@ import {
   ldTerrToken,
   effToken,
 } from './ctxmon.js';
+/* Task-31 perf close-out: shared pixel cap, ?post=0 safe no-op, reduced-
+ * motion gates, instance/draw-call budgets + the one boot line.
+ * [plan:2026-10-11_202541-ops3d-v3-realworld-iteration.md#phase-06] */
+import {
+  PIXEL_RATIO_CAP,
+  parsePostEnabled,
+  prefersReducedMotion,
+  reducedLegMs,
+  progressForMotion,
+  mixForMotion,
+  countSceneInstances,
+  perfBudgetVerdict,
+  buildRing2BootLog,
+} from './perf-budgets.js';
 
 const el = document.getElementById('ring2-dev');
 if (!el) throw new Error('ring2 harness: #ring2-dev missing');
@@ -86,6 +100,63 @@ const FOV_DEG = MAP_TRUE_FOV_DEG;
 // Bump on every user-visible Ring-2 change: proves from a screenshot alone
 // which build Safari actually ran (stale-build confusion ends here).
 const BUILD_ID = 'b67twinentry';
+/* Task-31 boot flags (module scope so frameOnce + probe share them):
+ * - ?post=0 is a SAFE NO-OP: ring2 has no post chain (every frame is a
+ *   direct render), so the flag is parsed + reported in the boot line and
+ *   otherwise changes nothing — ?post=0 boots exactly like ?post=1.
+ * - reducedMotion collapses the timed intro hold, the autoplay advance and
+ *   the dissolve legs to their settled ends (gated in driveHandoff). */
+let postEnabled = true;
+try {
+  postEnabled = parsePostEnabled(typeof location !== 'undefined' ? location.search : '');
+} catch { postEnabled = true; }
+let reducedMotion = false;
+try {
+  reducedMotion = prefersReducedMotion();
+} catch { reducedMotion = false; }
+// Once-per-boot perf line guard (emitted after the first real GL paint so
+// drawCalls/tris are renderer-measured, not estimated).
+let perfBootLogged = false;
+/* Task-31: the single boot log line — pixel cap + ?post flag reading +
+ * reduced-motion reading + instance/draw-call totals + frame-budget
+ * verdict. Runs once per boot, right after the first real GL paint.
+ * Telemetry text only (never layout/DOM/network); never breaks boot. */
+function logPerfBootOnce() {
+  if (perfBootLogged) return;
+  perfBootLogged = true;
+  try {
+    const census = countSceneInstances(twin?.scene);
+    let drawCalls = null;
+    let triangles = null;
+    try {
+      const info = twin?.renderer?.info?.render;
+      if (info) {
+        if (Number.isFinite(Number(info.calls))) drawCalls = Number(info.calls);
+        if (Number.isFinite(Number(info.triangles))) triangles = Number(info.triangles);
+      }
+    } catch { /* renderer unreadable — fall back below */ }
+    // No batching anywhere in the twin scene: 1 mesh ~= 1 draw call, so the
+    // mesh census is the honest fallback before/without GL info.
+    if (drawCalls === null) drawCalls = census.meshes;
+    const verdict = perfBudgetVerdict({
+      meshes: census.meshes,
+      instancedItems: census.instancedItems,
+      drawCalls,
+      triangles,
+    });
+    // eslint-disable-next-line no-console
+    console.info(buildRing2BootLog({
+      pixelCap: PIXEL_RATIO_CAP,
+      postEnabled,
+      reducedMotion,
+      meshes: census.meshes,
+      instancedItems: census.instancedItems,
+      drawCalls,
+      triangles,
+      verdict,
+    }));
+  } catch { /* the boot line never breaks boot */ }
+}
 // Shared GL-context + tile telemetry registry (see ctxmon.js: one
 // real-Safari screenshot of the six tokens discriminates every hypothesis
 // in the defect-hunt report).
@@ -1471,7 +1542,8 @@ async function boot() {
         // (S is still parked at the gate). Waiting the floor with fingers
         // flowing only lengthens the dead park, then replays as a jump.
         // Unstaged (click/autoplay theatre) keeps the floor.
-        let holdFloor = HANDOFF_HOLD_MS;
+        // Task-31 reduced motion: the hold collapses to 0 (settled end).
+        let holdFloor = reducedLegMs(HANDOFF_HOLD_MS, reducedMotion);
         try {
           if (fwdStagedOwnsIntro({ stagedS: preStagedS, deepFrame: frameDeep })) holdFloor = 0;
         } catch { /* floor removal is best-effort */ }
@@ -1586,12 +1658,17 @@ async function boot() {
           return;
         }
         if (fwdAutoplayHeld({ staged: fwd.staged, stagedS: handoff.fwdStagedS })) {
-          fwd.progress = fwdProgressForStagedS(handoff.fwdStagedS ?? 0);
+          // Task-31 reduced motion: the staged driver jumps to the settled end.
+          fwd.progress = progressForMotion(fwdProgressForStagedS(handoff.fwdStagedS ?? 0), reducedMotion);
         } else {
           const total = scrubTotalMs(fwd.legs);
-          fwd.progress = total > 0
-            ? Math.min(1, Math.max(0, (now - fwd.t0) / total))
-            : 1;
+          // Task-31 reduced motion: the autoplay clock jumps to the settled end.
+          fwd.progress = progressForMotion(
+            total > 0
+              ? Math.min(1, Math.max(0, (now - fwd.t0) / total))
+              : 1,
+            reducedMotion,
+          );
         }
         const fs = poseForScrubProgress(fwd.legs, fwd.progress);
         if (!fs) {
@@ -1605,9 +1682,12 @@ async function boot() {
         // the settle leg's last 1.3 ticks — the satellite->3D morph spreads
         // across the visible fade, so the switch is a crossfade, not a cut.
         // Autoplay intros keep the leg mix; staged scroll is the parent's S.
-        const mixNow = fwd.staged
-          ? HANDOFF_END_MIX * fwdProgressForStagedS(handoff.fwdStagedS ?? 0)
-          : fs.mix;
+        // Task-31 reduced motion: the dissolve pins the settled end mix.
+        const mixNow = reducedMotion
+          ? HANDOFF_END_MIX
+          : (fwd.staged
+            ? mixForMotion(HANDOFF_END_MIX * fwdProgressForStagedS(handoff.fwdStagedS ?? 0), reducedMotion, HANDOFF_END_MIX)
+            : mixForMotion(fs.mix, reducedMotion, HANDOFF_END_MIX));
         driveMix(mixNow);
         let swoopW = 0.5;
         try {
@@ -1685,8 +1765,9 @@ async function boot() {
           return;
         }
         const leg = walk.legs[walk.i];
-        const span = Number.isFinite(leg.ms) && leg.ms > 0 ? leg.ms : HANDOFF_SWOOP_MS;
-        const t = Math.min(1, Math.max(0, (now - walk.legT0) / span));
+        // Task-31 reduced motion: zero-ms legs snap to the settled end.
+        const span = reducedLegMs(Number.isFinite(leg.ms) && leg.ms > 0 ? leg.ms : HANDOFF_SWOOP_MS, reducedMotion);
+        const t = span > 0 ? Math.min(1, Math.max(0, (now - walk.legT0) / span)) : 1;
         const k = easeInOutSmoother(t); // GATE-3 REVISION tempo: mirror curve
         const fe = (leg.from && leg.from.eye) || leg.eye;
         const ft = (leg.from && leg.from.target) || leg.target;
@@ -2248,6 +2329,35 @@ async function boot() {
     map,
     twin,
     mix: mixCtl,
+    // Task-31 probe surface: the boot flag readings + live perf census so a
+    // headless harness verifies the boot line without scraping console text.
+    postEnabled,
+    reducedMotion,
+    perf: () => {
+      try {
+        const census = countSceneInstances(twin?.scene);
+        let drawCalls = census.meshes;
+        let triangles = null;
+        try {
+          const info = twin?.renderer?.info?.render;
+          if (info) {
+            if (Number.isFinite(Number(info.calls))) drawCalls = Number(info.calls);
+            if (Number.isFinite(Number(info.triangles))) triangles = Number(info.triangles);
+          }
+        } catch { /* census fallback stands */ }
+        return {
+          pixelCap: PIXEL_RATIO_CAP,
+          postEnabled,
+          reducedMotion,
+          ...census,
+          drawCalls,
+          triangles,
+          verdict: perfBudgetVerdict({ ...census, drawCalls, triangles }),
+        };
+      } catch {
+        return null;
+      }
+    },
     hud,
     build: BUILD_ID,
     zoomFlip: 'up-out',
@@ -3224,6 +3334,9 @@ async function boot() {
       twin.renderTwin({ sample });
       lastTwinRenderMs = tNow;
       if (sample) lastContentSampleMs = tNow;
+      // Task-31: the ONE boot perf line — after the first real GL paint so
+      // drawCalls/tris are renderer-measured. Single console.info per boot.
+      logPerfBootOnce();
     }
   };
   requestAnimationFrame(loop);

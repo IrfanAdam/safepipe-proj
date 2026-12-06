@@ -1,5 +1,5 @@
 {
-  "generated": "2026-10-12T12:20:45.834Z",
+  "generated": "2026-12-06T00:00:00Z",
   "datasets": [
     {
       "name": "OpenStreetMap Sangachal AOI vectors (roads/tracks/paths/coastline/terminal)",
@@ -109,6 +109,25 @@
       "source": "Docs + environment probes only — no signups, no scraping, no installs",
       "result": "Cesium ion / OSM Buildings / World Terrain: needs-account (stream-only terms); OSM Buildings low marginal value (same OSM upstream). OSM2World: trial-blocked, no JRE on machine — queue JRE + scratch CLI trial when extrusion starts. GDAL/PROJ: brew-installable, disproportionate now. PostGIS: skip, validate.mjs + node tests cover the gates.",
       "license": "No in-repo consequence (nothing fetched or committed)"
+    },
+    {
+      "name": "DEM-terms (live terrain + comparison elevations: terms, licenses, live-vs-vendored status)",
+      "live_field": "AWS Terrain Tiles Terrarium PNG z12 (template https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png), decoded in-browser by src/ring2/field.js (Terrarium encoding R*256+G+B/256-32768); status bus globalThis.__ring2dem, isLive() true ONLY for decoded Terrarium",
+      "streaming": "Terrarium tiles + hillshade are STREAMED at runtime and never vendored into the repo; comparison grids were scratch-only (pruned after 24h idle)",
+      "license": "Mapzen/Tilezen Terrarium tile set (SRTM+ETOPO1+EUDEM blend, mixed sources) — stream tiles, never vendored; comparison stats are ours",
+      "attribution": "Terrain © AWS Terrain Tiles (Terrarium; SRTM/ETOPO/GMTED sources) — rendered in-app attribution strip (src/ring2/mapbase.js TILE_ATTRIBUTION)",
+      "comparisons": "SRTM 1-arcsec HGT via AWS Skadi mirror (https://s3.amazonaws.com/elevation-tiles-prod/skadi/N40/N40E049.hgt.gz) — USGS public domain, cite source, comparison only; Copernicus DEM GLO-90 (2021) via Open-Meteo elevation API (https://api.open-meteo.com/v1/elevation) — free for non-commercial, attribute Copernicus programme + Open-Meteo, DOI 10.5270/ESA-c5d3d65, comparison only",
+      "gated_originals": "Copernicus GLO-30 tile Copernicus_DSM_COG_10_N40_00_E049_00_DEM.tif absent from AWS mirror (E043-E050 404); original at https://dataspace.copernicus.eu/ (OAuth) / https://doi.org/10.5270/ESA-c5d3d65. SRTMGL1 original N40E049 at https://earthexplorer.usgs.gov/ (USGS login). Never fetched here — exact files + pages recorded, nothing fabricated",
+      "triangulation": "41x41 grid n=1681 + 72 rim pts + -24m shore transect: srtm-terrarium RMSE 2.45m r=0.9995; GLO-90-terrarium RMSE 6.36m — agreement only, no independent truth; NO DEM SWAP, Terrarium stays live",
+      "code": "src/ring2/field.js (ladder live->srtm->procedural, never silently mislabelled), src/ring2/drape.js (lifts + LOD-gap audit), scripts/data-pipe/elev-common.mjs (LICENSES table) + elev-fetch.mjs + elev-compare.mjs"
+    },
+    {
+      "name": "Esri-drape (satellite imagery + reference overlay draped under the twin: terms, licenses, live-vs-vendored status)",
+      "endpoints": "Esri World Imagery primary https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x} (+ transparent backup host https://services.arcgisonline.com/... under it for Safari content-blocker resilience); Esri Reference overlay (boundaries+places+roads) https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+      "streaming": "STREAMED at runtime via MapLibre GL JS (BSD-3-Clause, CDN, no npm dep, no key) and never vendored into the repo; capture date/vintage varies by tile and is unknown — see README accuracy limits. Offline/blocked tiles degrade to the styled cinematic fallback (sat-base.js), twin runs custom-only",
+      "license": "Esri terms of use — https://www.esri.com/en-us/legal/terms/full-master-agreement (keyless basemap services, stream-only, no redistribution; tiles are a live dependency, not repo content)",
+      "attribution": "Imagery © Esri, Maxar, Earthstar Geographics; Reference © Esri, HERE, Garmin, © OpenStreetMap contributors — rendered in-app attribution strip (TILE_ATTRIBUTION in src/ring2/mapbase.js and src/ops3d/sat-base.js)",
+      "code": "src/ring2/mapbase.js (MapLibre owns ALL ground: Esri imagery + Terrarium raster-dem 3D terrain + hillshade + reference labels, shared VEX=1.0; twin renders overlays only)"
     }
   ]
 }
