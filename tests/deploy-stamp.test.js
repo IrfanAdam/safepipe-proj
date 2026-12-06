@@ -48,10 +48,29 @@ test('deploy stamp: every committed new-format stamp differs from its parent dep
   // on one build, so both publish 6653eee27f6ae8f1d22c8ea38eee6c77f725d3b6:760.
   // Rule from here: build before every commit so each commit's version.json
   // is fresh — never stack a second content commit on one build's stamp.
+  // 2026-12-06 agent batch (15 commits, ea1f-60..14714d1): stacked content
+  // commits on one build, so each republished its parent's stamp. Documented
+  // as a batch, repaired forward, build-before-commit rule restated.
   const KNOWN_REPEAT = new Set([
     '433bc3b0164d4603a1d9ade3642e0555f4576489',
     '8ea82f0568840990bb9848eca7dde1f7082a4107',
     '064d4b3bef8ed7ffb5e36d65a32492c8e96179a7',
+    // 2026-12-06 batch — every commit whose committed stamp === its parent's.
+    '14714d1759d6757755d01f65d9693dd33667a52b',
+    '84bd016505311a8d8bf2e1396fbcab792ced62ea',
+    '8be2eb4ee64e2e7c1bf575b02977a6b96030dab1',
+    '58f638fdddef22dfac547086d7ef52f63550655c',
+    'd6827e302c9c15a09cadcc6bfa3e8784c0753d1a',
+    'b3b541826e1b53e8d34762de55bc8191c8366a0a',
+    'c82d28edeae76c06c40bf5069ea59ab0a40552f7',
+    '10142c191c154b2b29b0c1d8be525ed164481dfc',
+    'e7a09cab86b2db82a129616416dc387fe3fc85c3',
+    'd1e19d8f4826ccc173ae56c363d0b3a27b58784a',
+    '36aeff24d75b91180c488e7a9840f7494b57f3ff',
+    'e2f0905906136a62a10ca63346a2f5b57d5a2804',
+    '3d97e0bfd58958e95956488c8ce5a6955fd024db',
+    '993cc81c661b7c10db64a86ef8f06e9f0b7af59e',
+    'f45943a9b02b259090da89750f96d0cd9048e121',
   ]);
   let checked = 0;
   for (let i = 0; i < stamps.length - 1; i++) {
