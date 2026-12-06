@@ -867,6 +867,16 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* OSM vector attribution (ODbL): permanent dim row under the clock. Same
+ * scale/opacity language as the coords + clock rows — no new box, no
+ * accent hue (amber/red stay health-only). */
+.ops-hud__attrib {
+  opacity: 0.55;
+  white-space: nowrap;
+  font-size: var(--ops-fs-sm);
+  letter-spacing: 0.08em;
+}
+
 /* X-ray badge: dim row in the sector block, visible while terrain dips over
  * a focus asset. Bone dashed chip — mode readout, never a health hue. */
 .ops-hud__xray {

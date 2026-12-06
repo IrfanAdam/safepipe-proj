@@ -15,6 +15,12 @@
 export const SITE_COORDS = { lat: 40.201262, lon: 49.48127 };
 export const SITE_COORDS_LABEL = '40.20°N 49.48°E';
 
+/* OSM vector attribution (ODbL). The twin renders OSM-derived layers from
+ * public/data/sangachal-vectors.json; the licence requires the credit stay
+ * on-screen, so it is a permanent sector row — not a popover. Keep wording
+ * in step with src/ring2/mapbase.js + src/ops3d/sat-base.js. */
+export const OSM_ATTRIB = '© OpenStreetMap contributors · ODbL';
+
 export function siteCoordsLabel(site = SITE_COORDS) {
   const la = Number(site?.lat);
   const lo = Number(site?.lon);
@@ -59,7 +65,10 @@ export function buildFurniture(root) {
   const coords = el('div', 'ops-hud__coords', `${SITE_COORDS_LABEL} · SITE CENTER`);
   const clock = el('div', 'ops-hud__clock', formatClockUTC(new Date()));
   clock.setAttribute('data-testid', 'ops-hud-clock');
-  sector.append(title, sub, health, coords, clock);
+  // ODbL credit row — always present, never toggled by popovers.
+  const attrib = el('div', 'ops-hud__attrib', OSM_ATTRIB);
+  attrib.setAttribute('data-testid', 'ops-hud-attrib');
+  sector.append(title, sub, health, coords, clock, attrib);
   topleft.appendChild(sector);
   root.appendChild(topleft);
 
@@ -97,6 +106,7 @@ export function buildFurniture(root) {
       health,
       coords,
       clock,
+      attrib,
       compass,
       needle,
       scalebar,
