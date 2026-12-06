@@ -46,13 +46,21 @@ const routes = {
   '/home-queue': { nav: 'Home · Queue', render: renderHomeQueue },
   '/home-alerts': { nav: 'Home · Alerts', render: renderHomeAlerts },
   '/home-modal': { nav: 'Home · Modal', render: renderHomeModal },
+  '/404': { nav: 'Not found', render: (outlet) => {
+    outlet.innerHTML = `<section class="sp-empty"><h1>Page not found</h1><p class="sp-meta">That view doesn't exist.</p><a href="#/operations">Back to Operations</a></section>`;
+  } },
 };
+
+export function resolveRoute(hash) {
+  const h = String(hash || '').replace(/^#/, '') || '/operations';
+  return routes[h] ? h : '/404';
+}
 
 export function startRouter(outlet, fx) {
   const links = [...document.querySelectorAll('[data-route]')];
   function current() {
-    const h = location.hash.replace(/^#/, '') || '/operations';
-    return routes[h] ? h : '/operations';
+    const h = resolveRoute(location.hash);
+    return h;
   }
   function render() {
     const h = current();
