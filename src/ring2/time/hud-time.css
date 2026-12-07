@@ -11,7 +11,10 @@
   transform: translateX(-50%);
   width: min(620px, calc(100% - 32px));
   box-sizing: border-box;
-  display: flex;
+  /* History is opt-in: the bottom-left ◷ button (hud-overlays.js) flips
+   * ops-hud--history-open on the HUD root. Hidden by default so the scene
+   * keeps its top-centre clear; the bar never moves when it appears. */
+  display: none;
   flex-direction: column;
   gap: 6px;
   padding: var(--ops-pad-y) var(--ops-pad-x);
@@ -24,6 +27,10 @@
   pointer-events: auto;
   --cut: var(--ops-cut-lg);
   clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
+}
+
+.ops-hud--history-open .ops-hud__time {
+  display: flex;
 }
 
 .ops-hud__time-head {

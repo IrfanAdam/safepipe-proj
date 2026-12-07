@@ -114,13 +114,32 @@ export function buildOverlays(root, opts = {}) {
   }
 
   // — ▣ legend toggle (bottom-left, beside ?) —
-  const legendWrap = el('div', 'ops-hud__help');
+  const legendWrap = el('div', 'ops-hud__help ops-hud__help--row');
   legendWrap.style.left = LEGEND_BTN_OFFSET;
   const legendBtn = el('button', 'ops-hud__help-btn', '▣');
   legendBtn.type = 'button';
   legendBtn.setAttribute('aria-label', 'Legend: infrastructure hatch types');
   legendBtn.setAttribute('aria-expanded', 'false');
   legendWrap.appendChild(legendBtn);
+
+  /* ◷ history toggle (bottom-left, beside ▣): reveals the top-centre 30-day
+   * timeline, which is hidden by default so the scene stays clear. This is a
+   * visibility switch, NOT a popover — the single-popover manager below never
+   * sees it; it only flips ops-hud--history-open on the HUD root, which the
+   * time-bar CSS keys off. */
+  let historyOpen = false;
+  const historyBtn = el('button', 'ops-hud__help-btn ops-hud__history-btn', '◷');
+  historyBtn.type = 'button';
+  historyBtn.setAttribute('data-testid', 'history-toggle');
+  historyBtn.setAttribute('aria-label', 'History: 30-day timeline');
+  historyBtn.setAttribute('aria-expanded', 'false');
+  const setHistory = (v) => {
+    historyOpen = v;
+    root.classList.toggle('ops-hud--history-open', v);
+    historyBtn.setAttribute('aria-expanded', v ? 'true' : 'false');
+  };
+  historyBtn.addEventListener('click', () => setHistory(!historyOpen));
+  legendWrap.appendChild(historyBtn);
 
   // — Bottom-left ? help + shortcuts popover (static) —
   const help = el('div', 'ops-hud__help');
@@ -392,6 +411,7 @@ export function buildOverlays(root, opts = {}) {
     legend,
     legendWrap,
     legendBtn,
+    historyBtn,
     help,
     helpPanel,
     helpBtn,

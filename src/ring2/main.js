@@ -262,6 +262,9 @@ let opsPanel = null;
 let opsSelection = emptyOpsState();
 let timeFeed = null;
 let timeBar = null;
+/* HUD handle (boot-scoped build) so the async UI mounts below can join the
+ * HUD's bottom-right overlay stack instead of appending to the page root. */
+let hudRef = null;
 let lastTimeState = null;
 let lastTimeLive = true;
 let sceneTimeLayer = null;
@@ -659,6 +662,11 @@ function waitForTwinVisible(timeoutMs = 8000) {
  */
 async function initTwinUi() {
   const root = (el && el.querySelector('.ops-hud')) || el;
+  /* Bottom-right overlay column (OPS, APPROVAL, SIMULATION). ONE out-of-flow
+   * stack owned by the HUD so the three panels share a single right/bottom
+   * anchor above the SAT/TWIN mix slider; fall back to the root element when
+   * the HUD (or an older build of it) has no stack. */
+  const bottomStack = hudRef?.els?.bottomStack || root;
   const registry = await ensureRegistry();
 
   /* Asset focus needs to get closer than the twin's 1.5 km orbit floor, so
@@ -728,7 +736,7 @@ async function initTwinUi() {
       console.warn('[ring2] ops layer unavailable:', err?.message ?? err);
     }
     try {
-      opsPanel = mountOpsPanel(root, {
+      opsPanel = mountOpsPanel(bottomStack, {
         registry,
         onWorkOrder: (wo, record) => selectWorkOrder(wo, record, { focus: true }),
         onCrew: (state) => selectCrew(state),
@@ -743,7 +751,7 @@ async function initTwinUi() {
   // ---- Phase 05 Task 29: approval-gated actions + audit -------------------
   try {
     opsPipeline = createActionPipeline({ workOrders: WORK_ORDERS, registry });
-    actionsPanel = mountActionsPanel(root, {
+    actionsPanel = mountActionsPanel(bottomStack, {
       pipeline: opsPipeline,
       onEvent: ({ phase, ok }) => {
         if (!soundRef) return;
@@ -1352,6 +1360,10 @@ async function boot() {
       getMuted: () => (soundRef ? soundRef.isMuted() : false),
     });
   } catch { /* hud chrome never breaks boot */ }
+
+  /* Shared handle: initTwinUi (async, fires after this) mounts the three
+   * bottom-right overlays into hud.els.bottomStack. */
+  hudRef = hud;
 
   /* Live chrome (Phase 02 Lane F): the compass needle + scale bar follow the
    * free camera every frame — needle rotates with the twin pose bearing,
@@ -4124,7 +4136,7 @@ async function boot() {
     }
   };
   try {
-    mountSim(el, { sampleBase: (x, z) => sampleH(x, z) * VEX, scene: twin.scene });
+    mountSim(hudRef?.els?.bottomStack || el, { sampleBase: (x, z) => sampleH(x, z) * VEX, scene: twin.scene });
   } catch { /* sim HUD never breaks boot */ }
   initTwinUi().catch((err) => {
     // eslint-disable-next-line no-console

@@ -40,6 +40,17 @@ export function buildRingHud(container, cbs = {}) {
   // Lane B's buildOverlays(root) ignores the extra arg until then.
   const overlays = buildOverlays(root, { container, onLevel, onMute, getMuted });
 
+  /* Bottom-right column: the three docked overlays (OPS · WORK ORDERS,
+   * WORK ORDERS · APPROVAL, SIMULATION) are mounted into ONE absolute
+   * out-of-flow child so they stack above the SAT/TWIN mix slider instead of
+   * each floating at its own top/right. Consumers (main.js) mount into
+   * els.bottomStack; the stack itself never takes pointer input, only its
+   * children do. */
+  const bottomStack = document.createElement('div');
+  bottomStack.className = 'ops-hud__bottomstack';
+  bottomStack.setAttribute('data-testid', 'ops-bottomstack');
+  root.appendChild(bottomStack);
+
   // Live clock (v1 parity): 1s tick refreshing the furniture clock node.
   const clockTick = () => {
     try {
@@ -73,7 +84,7 @@ export function buildRingHud(container, cbs = {}) {
   window.addEventListener('keydown', onLevelKey);
 
   return {
-    els: { ...furniture.els, ...overlays.els },
+    els: { ...furniture.els, ...overlays.els, bottomStack },
     closePopovers: overlays.closePopovers,
     dispose() {
       clearInterval(clockTimer);

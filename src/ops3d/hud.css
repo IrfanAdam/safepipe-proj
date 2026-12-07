@@ -335,6 +335,14 @@
   pointer-events: auto;
 }
 
+/* Inline icon row: ▣ legend + ◷ history share one flex line on the same
+ * bottom-left anchor (each keeps its own button chrome). */
+.ops-hud__help--row {
+  display: flex;
+  gap: 6px;
+  align-items: flex-end;
+}
+
 .ops-hud__help-btn {
   font: inherit;
   color: var(--ops-ink);
@@ -661,6 +669,103 @@
   gap: 6px;
   align-items: flex-end;
   pointer-events: auto;
+}
+
+/* ---- Bottom-right docked overlay stack ---------------------------------
+ * ONE out-of-flow column for OPS · WORK ORDERS, WORK ORDERS · APPROVAL and
+ * SIMULATION, anchored above the SAT/TWIN mix bar (its top edge is 102px off
+ * the viewport bottom). Each panel used to float at its own top/right, so
+ * expanding one could cover another; inside this stack they share a single
+ * right edge and a single bottom edge, in a fixed reading order (OPS →
+ * APPROVAL → SIMULATION), and grow UPWARD from the mix bar.
+ * The column itself is click-through (scene drags pass between panels);
+ * every child gets pointer input back. Collapsed defaults stay header-only,
+ * so the resting state is three compact rows stacked bottom-right. */
+.ops-hud__bottomstack {
+  position: absolute;
+  right: var(--ops-inset);
+  bottom: calc(102px + var(--ops-pad-y));
+  /* The column is as wide as its widest panel (APPROVAL, 360px) so that a
+   * child's 100% resolves against the column, not its own content. */
+  width: min(360px, calc(100% - 24px));
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-end;
+  gap: 6px;
+  max-height: calc(100% - 120px);
+  pointer-events: none;
+  z-index: calc(var(--ops-z-hud) + 1);
+}
+
+/* Neutralise each panel's own float so it cannot escape the column: the old
+ * top/right/bottom offsets and fixed max-heights are replaced by flow. */
+.ops-hud__bottomstack > .ops-panel,
+.ops-hud__bottomstack > .ops-hud__ops,
+.ops-hud__bottomstack > .ring2-sim {
+  position: relative;
+  top: auto;
+  right: auto;
+  bottom: auto;
+  left: auto;
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: none;
+  pointer-events: auto;
+}
+
+/* Shipped widths, right-aligned in the column (300 / 360 / 230). The ops
+ * column's old 312px left-offset existed only to clear a free-floating WO
+ * panel; in the stack that would double-count, so it uses its own 360px slot. */
+.ops-hud__bottomstack > .ops-panel {
+  order: 1;
+  width: 300px;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.ops-hud__bottomstack > .ops-hud__ops {
+  order: 2;
+  width: 360px;
+  max-width: 100%;
+}
+
+.ops-hud__bottomstack > .ring2-sim {
+  order: 3;
+  width: 230px;
+  max-width: 100%;
+}
+
+/* Each panel keeps its own scroller and collapse: when several are expanded
+ * at once the column compresses them (never overflows the viewport top or
+ * the mix bar) and the inner lists scroll instead of spilling over a
+ * neighbour or being clipped mid-row. */
+.ops-hud__bottomstack .ops-panel__body {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ops-hud__bottomstack .ops-wo-list,
+.ops-hud__bottomstack .ops-crew-list {
+  min-height: 0;
+  max-height: 100%;
+}
+
+.ops-hud__bottomstack .ops-hud__ops-listwrap {
+  min-height: 0;
+}
+
+.ops-hud__bottomstack .ring2-sim__body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* The SIMULATED watermark is a bottom-centre page stamp, not a column item:
+ * fixed keeps it on the viewport centre axis now that its mount root is the
+ * bottom-right stack. */
+.ops-hud__bottomstack .ring2-sim__watermark {
+  position: fixed;
 }
 
 .ops-hud__fs,
