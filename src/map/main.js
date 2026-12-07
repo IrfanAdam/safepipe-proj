@@ -89,6 +89,7 @@ import {
   parseTwinPaintedMessage,
 } from './twinlink.js';
 import { createMapOpsLayer } from './ops-markers.js';
+import { resolveOpsSiteMode } from './ops-camera.js';
 import { loadRegistry } from '../ring2/assets/registry.js';
 import { readOpsState, writeOpsState } from '../ring2/ops/state.js';
 
@@ -123,6 +124,16 @@ window.addEventListener('unhandledrejection', (e) => {
 
 const qs = new URLSearchParams(location.search);
 const pinMode = qs.get('pins') === '1';
+// Phase 05 Task 24: `?ops=1` is the explicit map-side ops inspection camera.
+// A sector restore or a URL camera (cx/cy/z) is the caller's override; normal
+// boot (no flag) keeps the whole-world journey exactly as shipped.
+const opsSiteMode = resolveOpsSiteMode({
+  ops: qs.get('ops'),
+  sector: qs.get('sector'),
+  cx: qs.get('cx'),
+  cy: qs.get('cy'),
+  z: qs.get('z'),
+});
 const sectors = sectorsWithOverride(location.search);
 const worst = Object.fromEntries(sectors.map((s) => [s.id, worstHealth(s.assets)]));
 const h3map = sectorH3Map(sectors);
@@ -270,6 +281,7 @@ window.__mapProbe = {
   // measurement compares like with like.
   readCam: liveCamFrame,
   ops: { ready: false },
+  opsSite: { mode: opsSiteMode, active: false, center: null, zoom: null },
   getMap: () => mapRef,
 };
 
@@ -809,6 +821,10 @@ function liveFrame() {
  * Creates its own element on first use (the journey drives it before any
  * twin flight ever runs). Twin open/close paths share this same toggle. */
 function showVignette(on) {
+  // Ops site view is an inspection camera: the journey mask would darken the
+  // satellite the markers sit on. The explicit twin open still gets its own
+  // full-screen overlay, so nothing is lost by keeping the map clear here.
+  if (opsSiteMode) on = false;
   try {
     let v = document.getElementById('map-vignette');
     if (!v) {
@@ -2157,7 +2173,9 @@ function onNativeZoomStep(snap, source) {
     const blend = centerBlendForZoom(z);
     // Ring clip converges canvas-edges -> ring-edges only while near;
     // far away it rests at the canvas edges (k=0) so zoom reads the same.
-    const clipK = prox && prox.armed ? blend : 0;
+    // Ops site view keeps the full frame: the inspection camera is not a
+    // journey enclosure.
+    const clipK = !opsSiteMode && prox && prox.armed ? blend : 0;
     updateRingClip(clipK, prox);
     // Journey enclosure: the clear core IS the projected ground ring, so the
     // mask and the twin clip are one ellipse at every zoom. It forms from the
@@ -2503,7 +2521,7 @@ function onNativeZoomStep(snap, source) {
     // (z >= Z_ISO_START) OR the tilt is still stranded above the law's target
     // (the flatten case). The law is ONE law — pitchTargetForZoom(z) —
     // and it is 0 below the band, so the reverse retraces it exactly.
-    if (!twinOpen && !busyFlight && prox && (prox.armed || isoScrubOwned || z >= Z_ISO_START || isoRestoreDue)) {
+    if (!opsSiteMode && !twinOpen && !busyFlight && prox && (prox.armed || isoScrubOwned || z >= Z_ISO_START || isoRestoreDue)) {
       const pLaw = pitchTargetForZoom(z);
       let pCur = null;
       try {
@@ -2628,7 +2646,7 @@ function onNativeZoomStep(snap, source) {
     // inside the mask. The prewarm already runs at mask intent, so the extra
     // level is boot time, not a cold start.
     const deepIntent = !!(prox && prox.armed);
-    if (!twinOpen && !busyNow && z >= Z_HANDOFF - 0.01 && deepIntent) {
+    if (!opsSiteMode && !twinOpen && !busyNow && z >= Z_HANDOFF - 0.01 && deepIntent) {
       if (!scrubFired) {
         scrubFired = true; // latched now; staging runs next frame (afterFrame)
         // Clamp the ceiling SYNCHRONOUSLY on the latch tick — never deferred
@@ -8534,6 +8552,10 @@ async function boot() {
         try {
           dissolving = !!((twinOpen || pendingReveal) && !twinOverlayOpaque());
         } catch { dissolving = false; }
+        // Ops site view is a flat inspection map: the journey's iso law must
+        // not tilt the site frame. Return the camera untouched (a deliberate
+        // user tilt still lands, because this hook only ever *writes* a law).
+        if (opsSiteMode) return next;
         let hookRevThrough = false;
         try {
           hookRevThrough = !!reverseWait && !twinOverlayOpaque();
@@ -8762,6 +8784,7 @@ async function boot() {
           mapOpsLayer = createMapOpsLayer({
             map,
             registry,
+            focusSite: opsSiteMode,
             onSelect: (state) => {
               opsSelection = state;
               writeOpsState(state);
@@ -8777,6 +8800,13 @@ async function boot() {
           });
           try {
             window.__mapProbe.ops = { ready: true, ...mapOpsLayer.stats() };
+            const cam = mapOpsLayer.siteCamera?.() ?? null;
+            window.__mapProbe.opsSite = {
+              mode: opsSiteMode,
+              active: !!cam,
+              center: cam?.center ?? null,
+              zoom: cam?.zoom ?? null,
+            };
             window.__mapProbe.opsState = () => ({ ...opsSelection });
             window.__mapProbe.opsLayer = mapOpsLayer;
           } catch { /* probe cosmetic */ }
@@ -8818,6 +8848,10 @@ async function boot() {
         onProgress: (snap, source) => scheduleNativeZoomStep(snap, source),
         onDown: () => {
           try {
+            // OPS SITE VIEW: `?ops=1` is an inspection camera, not a dive.
+            // Its fit sits past Z_HANDOFF, so the automatic twin takeover
+            // must stay off here; OPEN TWIN still opens explicitly.
+            if (opsSiteMode) return;
             // INTENT GATE: this edge is the z>=Z_HANDOFF takeover entry — a
             // journey opener just like the deep latch, so it reads the same
             // live arm predicate. Without it an intent-less dive that is no

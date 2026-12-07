@@ -178,8 +178,8 @@ test('accumulator-owned reveal: S seeds from live zoom at entry, wheel owns it a
     'the staged entry seeds S from the LIVE zoom (fast wheel bursts already at the handoff)',
   );
   assert.ok(
-    main.includes('if (!twinOpen && !busyNow && z >= Z_HANDOFF - 0.01 && deepIntent)'),
-    'the handoff/twin latch waits for the gate — and only with lock-in intent',
+    main.includes('if (!opsSiteMode && !twinOpen && !busyNow && z >= Z_HANDOFF - 0.01 && deepIntent)'),
+    'the handoff/twin latch waits for the gate — and only with lock-in intent (ops site view is the explicit exception)',
   );
   assert.ok(
     main.includes('const deepIntent = !!(prox && prox.armed);'),

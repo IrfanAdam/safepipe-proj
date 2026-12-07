@@ -20,6 +20,7 @@ import { crewStateAt, routeGeometry, CREWS, formatPingAge } from '../ring2/ops/c
 import { worldToGeo } from '../ring2/site.js';
 import { woStatusAtDay, woLabel } from '../ring2/ops/workorders.js';
 import { readOpsState, writeOpsState } from '../ring2/ops/state.js';
+import { opsSiteCamera } from './ops-camera.js';
 
 const el = (tag, className, text) => {
   const node = document.createElement(tag);
@@ -41,6 +42,7 @@ function token(node, name) {
  * @param {object} opts.map maplibregl.Map
  * @param {object} opts.registry asset registry
  * @param {HTMLElement} [opts.container] defaults to #app
+ * @param {boolean} [opts.focusSite] frame Sangachal at a marker-legible zoom
  * @param {(state:{asset:?string,wo:?string})=>void} [opts.onOpenTwin]
  * @param {(state:{asset:?string,wo:?string})=>void} [opts.onSelect]
  */
@@ -48,6 +50,7 @@ export function createMapOpsLayer({
   map,
   registry,
   container = null,
+  focusSite = false,
   onOpenTwin = null,
   onSelect = null,
 } = {}) {
@@ -187,6 +190,7 @@ export function createMapOpsLayer({
 
   // ---- projection / painting ---------------------------------------------
   const rectCache = { width: 1, height: 1, left: 0, top: 0 };
+  let siteCamera = null;
 
   function readViewport() {
     const node = map.getContainer();
@@ -242,6 +246,7 @@ export function createMapOpsLayer({
     ctx.clearRect(0, 0, rectCache.width, rectCache.height);
     const ink = token(layer, '--ops-amber-watch') || token(layer, '--ops-amber');
     if (!ink) return;
+    const casing = token(layer, '--ops-panel-deep');
     for (const crew of CREWS) {
       const geometry = geometries[crew.id];
       if (!geometry) continue;
@@ -251,9 +256,18 @@ export function createMapOpsLayer({
         if (i === 0) ctx.moveTo(p.x, p.y);
         else ctx.lineTo(p.x, p.y);
       });
+      // Two-pass stroke: a dark casing under the amber keeps the route legible
+      // over bright sand / water instead of vanishing into the imagery.
+      if (casing) {
+        ctx.strokeStyle = casing;
+        ctx.globalAlpha = 0.55;
+        ctx.lineWidth = 3.5;
+        ctx.setLineDash([]);
+        ctx.stroke();
+      }
       ctx.strokeStyle = ink;
-      ctx.globalAlpha = crew.id === 'crew-c' ? 0.3 : 0.65;
-      ctx.lineWidth = 1;
+      ctx.globalAlpha = crew.id === 'crew-c' ? 0.55 : 0.9;
+      ctx.lineWidth = 1.5;
       ctx.setLineDash(crew.id === 'crew-c' ? [3, 5] : []);
       ctx.stroke();
     }
@@ -281,6 +295,36 @@ export function createMapOpsLayer({
     }
     drawTrails();
     return true;
+  }
+
+  /**
+   * Task 24 site view: frame Sangachal with every real anchor inside the
+   * viewport. This is opt-in (`?ops=1`) — the country journey boot keeps its
+   * own camera, and the map's handoff is suspended by the caller in this
+   * mode so the markers stay inspectable instead of diving into the twin.
+   */
+  function focusSiteView() {
+    if (disposed) return null;
+    readViewport();
+    const points = [
+      ...facilityAnchors.map((a) => ({ lat: a.lat, lon: a.lon })),
+      ...[...woAnchors.values()].map((a) => ({ lat: a.lat, lon: a.lon })),
+    ];
+    siteCamera = opsSiteCamera({
+      points,
+      width: rectCache.width,
+      height: rectCache.height,
+    });
+    try {
+      map.jumpTo({
+        center: [siteCamera.center.lon, siteCamera.center.lat],
+        zoom: siteCamera.zoom,
+        pitch: 0,
+        bearing: 0,
+      });
+    } catch { /* the fit is best-effort; the layer still mounts */ }
+    update();
+    return siteCamera;
   }
 
   // ---- selection / readout ------------------------------------------------
@@ -353,6 +397,8 @@ export function createMapOpsLayer({
 
   update();
 
+  if (focusSite) focusSiteView();
+
   function stats() {
     return {
       facilities: facilityEls.size,
@@ -360,6 +406,7 @@ export function createMapOpsLayer({
       crews: crewEls.size,
       selected: { ...selected },
       readout: !readout.hidden,
+      siteCamera: siteCamera ? { ...siteCamera, center: { ...siteCamera.center } } : null,
       crewStates: crewStates.map((s) => ({
         id: s.id, x: +s.x.toFixed(1), z: +s.z.toFixed(1),
         headingDeg: +s.headingDeg.toFixed(1), pingAgeMs: s.pingAgeMs, stale: s.stale,
@@ -382,6 +429,8 @@ export function createMapOpsLayer({
     readout,
     update,
     select,
+    focusSiteView,
+    siteCamera: () => siteCamera,
     setSelected(stateNext) {
       return select(stateNext ?? { asset: null, wo: null });
     },

@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T12:41:47.792Z",
+  "generated": "2026-12-07T12:47:10.229Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -21,6 +21,15 @@
     "2026-12-07_134600-changelog-ds-parity.md"
   ],
   "commits": [
+    {
+      "sha": "c4e26a5",
+      "full": "c4e26a5f640cfc13f9460d2969d7c55d2560a272",
+      "date": "2026-12-07",
+      "time": "18:12",
+      "subject": "test(twin): reproducible perf budget audit [plan:2026-10-13_233337-ops3d-twin-work.md#phase-05]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-05"
+    },
     {
       "sha": "4eb3acb",
       "full": "4eb3acb6ad84fd9e1af45bd27a5e38cb6039d329",
@@ -7621,7 +7630,14 @@
   "wip": [
     "package.json",
     "public/version.json",
-    "scripts/perf-audit-twin.mjs",
-    "tests/deploy-stamp.test.js"
+    "scripts/ops-p5-capture.mjs",
+    "src/map/main.js",
+    "src/map/ops-camera.js",
+    "src/map/ops-markers.js",
+    "src/ring2/ops/ops.css",
+    "tests/deploy-stamp.test.js",
+    "tests/map-handoff-scrub.test.js",
+    "tests/map-intent-gate.test.js",
+    "tests/map-ops-site.test.js"
   ]
 }

@@ -140,22 +140,63 @@ report.twin.reload = await page.evaluate(() => ({
 }));
 
 // ---------------------------------------------------------------- map ------
+// Normal boot first: proves the whole-world journey is untouched by the ops
+// camera mode (no query).
 await page.goto(`${BASE}/ops3d-map.html`, { waitUntil: 'domcontentloaded', timeout: 30000 });
 await page.waitForFunction(() => window.__mapProbe?.ops?.ready === true, { timeout: 30000 });
 await page.waitForTimeout(2000);
 await page.screenshot({ path: join(OUT, 'p5-map-country.png') });
-report.map.initial = await page.evaluate(() => ({
-  ops: window.__mapProbe.ops,
-  markers: document.querySelectorAll('[data-testid="ops-map-marker"]').length,
-  wo: document.querySelectorAll('[data-testid="ops-map-wo-marker"]').length,
-  crews: document.querySelectorAll('[data-testid="ops-map-crew-marker"]').length,
-  readoutHidden: document.querySelector('[data-testid="ops-map-readout"]')?.hidden,
-}));
+report.map.initial = await page.evaluate(() => {
+  const map = window.__mapProbe.getMap();
+  const c = map.getCenter();
+  return {
+    camera: { center: { lng: +c.lng.toFixed(6), lat: +c.lat.toFixed(6) }, zoom: +map.getZoom().toFixed(3) },
+    opsSite: window.__mapProbe.opsSite,
+    ops: window.__mapProbe.ops,
+    markers: document.querySelectorAll('[data-testid="ops-map-marker"]').length,
+    wo: document.querySelectorAll('[data-testid="ops-map-wo-marker"]').length,
+    crews: document.querySelectorAll('[data-testid="ops-map-crew-marker"]').length,
+    readoutHidden: document.querySelector('[data-testid="ops-map-readout"]')?.hidden,
+  };
+});
 
-// Site view: jump below the handoff so the marker layer is on screen.
-await page.evaluate(() => window.__mapProbe.getMap().jumpTo({ center: [49.48127, 40.201262], zoom: 12.8 }));
-await page.waitForTimeout(2500);
-await page.screenshot({ path: join(OUT, 'p5-map-site.png') });
+// Ops site view: ?ops=1 is the explicit inspection camera. It fits every real
+// facility/WO anchor around Sangachal and suspends the automatic twin
+// takeover, so the site evidence is the map, not a TWIN LOADING overlay.
+await page.goto(`${BASE}/ops3d-map.html?ops=1`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+await page.waitForFunction(() => window.__mapProbe?.opsSite?.active === true, { timeout: 30000 });
+await page.waitForTimeout(4500);
+await page.screenshot({ path: join(OUT, 'p5-map-site-fixed.png') });
+report.map.site = await page.evaluate(() => {
+  const map = window.__mapProbe.getMap();
+  const c = map.getCenter();
+  const site = map.project([49.48127, 40.201262]);
+  const box = map.getContainer().getBoundingClientRect();
+  const visible = (sel) => [...document.querySelectorAll(sel)].filter((n) => {
+    const r = n.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && getComputedStyle(n).opacity !== '0'
+      && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
+  }).length;
+  return {
+    camera: { center: { lng: +c.lng.toFixed(6), lat: +c.lat.toFixed(6) }, zoom: +map.getZoom().toFixed(3) },
+    sitePixel: { x: +site.x.toFixed(1), y: +site.y.toFixed(1) },
+    viewportCenter: { x: +(box.width / 2).toFixed(1), y: +(box.height / 2).toFixed(1) },
+    siteCenterErrorPx: +Math.hypot(site.x - box.width / 2, site.y - box.height / 2).toFixed(2),
+    opsSite: window.__mapProbe.opsSite,
+    twinOpen: window.__mapProbe.twinOpen,
+    markers: document.querySelectorAll('[data-testid="ops-map-marker"]').length,
+    wo: document.querySelectorAll('[data-testid="ops-map-wo-marker"]').length,
+    crews: document.querySelectorAll('[data-testid="ops-map-crew-marker"]').length,
+    visibleMarkers: visible('[data-testid="ops-map-marker"]'),
+    visibleWo: visible('[data-testid="ops-map-wo-marker"]'),
+    visibleCrews: visible('[data-testid="ops-map-crew-marker"]'),
+    markersInsideSiteSpan: (() => {
+      const pts = [...document.querySelectorAll('[data-testid="ops-map-marker"], [data-testid="ops-map-wo-marker"]')];
+      const xs = pts.map((n) => n.getBoundingClientRect().x);
+      return { minX: +Math.min(...xs).toFixed(0), maxX: +Math.max(...xs).toFixed(0) };
+    })(),
+  };
+});
 
 // Marker click -> readout + shared state.
 await page.evaluate(() => document.querySelector('[data-testid="ops-map-marker"][data-key="t0:hall-scp-compressor"]').click());
@@ -176,7 +217,7 @@ await page.evaluate(() => document.querySelector('[data-testid="ops-map-open-twi
 // The map prewarms a shell and then navigates the frame; the boot is heavy
 // (terrain + registry + time feed), so give the final document time to settle
 // before reading its selection. This is the slowest step in the harness.
-await page.waitForTimeout(15000);
+await page.waitForTimeout(20000);
 report.trip.toTwin = await page.evaluate(() => {
   const frame = document.querySelector('#twin-frame');
   const w = frame.contentWindow;
