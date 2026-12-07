@@ -44,7 +44,11 @@ export function mountSim(root, { sampleBase = null, scene = null } = {}) {
   let layer = null;
   if (scene) {
     try {
-      layer = createSubsidenceFieldLayer({ simState: state });
+      /* heightAt = the same live DEM sampler the field weights against, so the
+       * overlay is draped on the terrain instead of floating on a flat plane
+       * (41% of which sat under the hills; the low coastal ground left it
+       * 20-36 m in the air and it read as nothing over the ground). */
+      layer = createSubsidenceFieldLayer({ simState: state, heightAt: sampleBase });
       scene.add(layer.object);
     } catch { /* overlay never breaks boot */ }
   }

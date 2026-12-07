@@ -3,8 +3,16 @@
  * The HUD preview paints a bounded swatch; this module turns the SAME seeded
  * field (subsidence.js) into a Three.js overlay the integrator can add to the
  * twin scene:
- *   - a vertex-coloured depth surface draped at a fixed lift, and
+ *   - a vertex-coloured depth surface draped over the terrain relief, and
  *   - marching-squares isobaths (minor + index) at fixed depth intervals.
+ *
+ * DRAPE (2026-12 fix): the overlay used to sit on a FLAT plane at
+ * FIELD_MESH_LIFT_M ≈ 9 m. The site DEM runs -60..194 m, so 41% of that plane
+ * sat under the terrain and the low coastal ground (the tank farm, h ≈ -9..-28)
+ * left it floating 20-36 m up — it read as nothing over the ground. Pass
+ * `heightAt(x, z)` (the same sampleH * VEX sampler main.js gives mountSim) and
+ * every surface vertex / isobath point becomes
+ *   ground(x, z) + lift [- depth * relief]
  *
  * Honesty contract (binding):
  *   - The mesh is a visualisation of `buildSubsidenceField` output only. It
@@ -59,6 +67,17 @@ const COLOR_FALLBACK = Object.freeze({
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const smooth = (t) => t * t * (3 - 2 * t);
+
+/** World y of the ground under (x, z); 0 when no sampler is supplied. */
+function groundY(heightAt, x, z) {
+  if (typeof heightAt !== 'function') return 0;
+  try {
+    const v = Number(heightAt(x, z));
+    return Number.isFinite(v) ? v : 0;
+  } catch {
+    return 0;
+  }
+}
 
 function tokenHex(name, root) {
   try {
@@ -175,7 +194,7 @@ export function contourSegments(field, levels) {
 /** Depth at grid node (ix, iz), shared by surface + contour builders. */
 const depthAt = (field, ix, iz) => field.samples[iz * field.bounds.nx + ix];
 
-function buildSurface(field, { palette, maxDepth, lift, relief, stride }) {
+function buildSurface(field, { palette, maxDepth, lift, relief, stride, heightAt }) {
   const { nx, nz } = field.bounds;
   const cols = Math.floor((nx - 1) / stride) + 1;
   const rows = Math.floor((nz - 1) / stride) + 1;
@@ -195,13 +214,17 @@ function buildSurface(field, { palette, maxDepth, lift, relief, stride }) {
       const t = maxDepth > 0 ? clamp01(d / maxDepth) : 0;
       const fade = edgeFade(x, z, field.bounds);
       pos[i * 3] = x;
-      pos[i * 3 + 1] = lift - d * relief;
+      pos[i * 3 + 1] = groundY(heightAt, x, z) + lift - d * relief;
       pos[i * 3 + 2] = z;
       c.copy(warm).lerp(hot, smooth(t));
       col[i * 4] = c.r;
       col[i * 4 + 1] = c.g;
       col[i * 4 + 2] = c.b;
-      col[i * 4 + 3] = (0.04 + 0.38 * t) * fade;
+      /* Depth-weighted only: no flat wash. The field is ~0 over most of the
+       * extent, and a constant floor tinted the whole site amber (audit:
+       * "washed amber/sepia"). Zero modelled depth must stay invisible so the
+       * approved land palette is untouched; the cores carry the tint. */
+      col[i * 4 + 3] = 0.42 * smooth(t) * fade;
     }
   }
   const idx = new Uint32Array((cols - 1) * (rows - 1) * 6);
@@ -232,10 +255,11 @@ function buildSurface(field, { palette, maxDepth, lift, relief, stride }) {
   const mesh = new THREE.Mesh(g, m);
   mesh.name = 'sim-field-surface';
   mesh.frustumCulled = false;
+  mesh.renderOrder = 1; // over the ground plate, under the isobaths
   return mesh;
 }
 
-function buildContourLines(field, levels, { palette, lift, relief, majorEvery }) {
+function buildContourLines(field, levels, { palette, lift, relief, majorEvery, heightAt }) {
   const major = [];
   const minor = [];
   const majorFade = [];
@@ -251,7 +275,7 @@ function buildContourLines(field, levels, { palette, lift, relief, majorEvery })
       const x = segs[i];
       const z = segs[i + 1];
       const fade = edgeFade(x, z, field.bounds);
-      arr.push(x, lift - L * relief + (isMajor ? 0.4 : 0.2), z);
+      arr.push(x, groundY(heightAt, x, z) + lift - L * relief + (isMajor ? 0.4 : 0.2), z);
       fades.push(fade);
     }
   }
@@ -279,10 +303,13 @@ function buildContourLines(field, levels, { palette, lift, relief, majorEvery })
     const line = new THREE.LineSegments(g, m);
     line.name = name;
     line.frustumCulled = false;
+    /* Paint isobaths over the surface wash: every material here is
+     * depthWrite:false, so paint order alone composites. */
+    line.renderOrder = 2;
     return line;
   };
   return [
-    mk(minor, minorFade, palette.warm, 0.42, 'sim-field-contour-minor'),
+    mk(minor, minorFade, palette.warm, 0.55, 'sim-field-contour-minor'),
     mk(major, majorFade, palette.hot, 0.9, 'sim-field-contour-major'),
   ].filter(Boolean);
 }
@@ -299,6 +326,7 @@ export function buildSubsidenceFieldMesh(field, {
   stride = null,
   lift = FIELD_MESH_LIFT_M,
   relief = FIELD_MESH_RELIEF,
+  heightAt = null,
   root = null,
 } = {}) {
   if (!field || !Array.isArray(field.samples) || !field.bounds) {
@@ -316,8 +344,8 @@ export function buildSubsidenceFieldMesh(field, {
 
   const group = new THREE.Group();
   group.name = LAYER_NAME;
-  group.add(buildSurface(field, { palette: pal, maxDepth, lift, relief, stride: qStride }));
-  for (const line of buildContourLines(field, lv, { palette: pal, lift, relief, majorEvery })) {
+  group.add(buildSurface(field, { palette: pal, maxDepth, lift, relief, stride: qStride, heightAt }));
+  for (const line of buildContourLines(field, lv, { palette: pal, lift, relief, majorEvery, heightAt })) {
     group.add(line);
   }
 
@@ -344,6 +372,7 @@ export function buildSubsidenceFieldMesh(field, {
     levelStep: step,
     lift,
     relief,
+    draped: typeof heightAt === 'function',
     vertices: geometry,
     triangles,
     extentM: EXTENT_M,
