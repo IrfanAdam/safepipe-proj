@@ -28,6 +28,7 @@ import { sampleH } from './field.js';
 import { mountVectorsFromData } from './vectors.js';
 import { mountMixBar, loadMix } from './mix.js';
 import { buildRingHud } from './hud.js';
+import { mountSim } from './sim/mount.js';
 import { loadRegistry } from './assets/registry.js';
 import { createAssetPicker } from './assets/pick.js';
 import { mountAssetPanel } from './assets/panel.js';
@@ -3732,6 +3733,9 @@ async function boot() {
       endHandoffFlight();
     }
   };
+  try {
+    mountSim(el, { sampleBase: (x, z) => sampleH(x, z) * VEX });
+  } catch { /* sim HUD never breaks boot */ }
   initTwinUi().catch((err) => {
     // eslint-disable-next-line no-console
     console.warn('[ring2] twin UI init skipped:', err?.message ?? err);

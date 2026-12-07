@@ -1,0 +1,191 @@
+/* src/ring2/sim/sim.css — Phase 04 simulation panel + SIMULATED watermark.
+ * Token-only palette (--ops-* / --sp-*). The panel sits bottom-left, clear of
+ * the sector block (top-left), compass (top-right), time bar (top-centre) and
+ * the mix slider (bottom-right). The watermark is a fixed top-centre stamp,
+ * pointer-events:none, so it survives every sim-time capture.
+ */
+
+.ring2-sim {
+  position: absolute;
+  left: var(--ops-inset);
+  bottom: 64px;
+  width: min(230px, calc(100% - 24px));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: var(--ops-pad-y) var(--ops-pad-x);
+  background: var(--ops-panel-deep);
+  border: 1px solid var(--ops-border);
+  color: var(--ops-ink);
+  font-family: var(--ops-font-mono);
+  font-size: var(--ops-fs-sm);
+  letter-spacing: 0.06em;
+  z-index: var(--ops-z-hud);
+  pointer-events: auto;
+  --sim-field-warm: var(--ops-amber-watch);
+  --sim-field-hot: var(--ops-red-critical);
+}
+
+.ring2-sim__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ops-pad-y);
+}
+
+.ring2-sim__title {
+  font-size: var(--ops-fs-title);
+  letter-spacing: 0.16em;
+}
+
+.ring2-sim__badge {
+  padding: 1px 7px;
+  border: 1px solid var(--ops-amber-watch);
+  color: var(--ops-pale);
+  font-size: var(--ops-fs-sm);
+  letter-spacing: 0.14em;
+}
+
+.ring2-sim__presets {
+  display: flex;
+  gap: 5px;
+}
+
+.ring2-sim__preset,
+.ring2-sim__apply,
+.ring2-sim__run {
+  flex: 1 1 auto;
+  background: none;
+  border: 1px solid var(--ops-border-strong);
+  color: var(--ops-ink);
+  font: inherit;
+  font-size: var(--ops-fs-sm);
+  letter-spacing: 0.1em;
+  padding: 4px 6px;
+  cursor: pointer;
+}
+
+.ring2-sim__preset:hover,
+.ring2-sim__apply:hover,
+.ring2-sim__run:hover {
+  border-color: var(--ops-amber-watch);
+  color: var(--ops-pale);
+}
+
+.ring2-sim__preset--on,
+.ring2-sim__run--on {
+  border-color: var(--ops-amber-watch);
+  background: var(--ops-amber-glow);
+  color: var(--ops-pale);
+}
+
+.ring2-sim__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ring2-sim__seed {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ring2-sim__k {
+  opacity: 0.7;
+}
+
+.ring2-sim__seed-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  background: var(--ops-panel);
+  border: 1px solid var(--ops-border);
+  color: var(--ops-ink);
+  font: inherit;
+  font-size: var(--ops-fs-sm);
+  padding: 3px 6px;
+}
+
+.ring2-sim__apply {
+  flex: 0 0 auto;
+}
+
+.ring2-sim__clock {
+  flex: 0 0 auto;
+  min-width: 9ch;
+  text-align: right;
+  color: var(--ops-pale);
+  font-variant-numeric: tabular-nums;
+}
+
+.ring2-sim[data-active="false"] .ring2-sim__clock {
+  color: var(--ops-ink);
+  opacity: 0.65;
+}
+
+.ring2-sim__preview {
+  width: 100%;
+  height: auto;
+  display: block;
+  background: var(--ops-panel);
+  border: 1px solid var(--ops-border);
+  image-rendering: pixelated;
+}
+
+.ring2-sim__caption,
+.ring2-sim__stats,
+.ring2-sim__note {
+  font-size: var(--ops-fs-sm);
+  letter-spacing: 0.08em;
+}
+
+.ring2-sim__caption {
+  opacity: 0.8;
+}
+
+.ring2-sim__stats {
+  color: var(--ops-pale);
+  font-variant-numeric: tabular-nums;
+}
+
+.ring2-sim__note {
+  opacity: 0.55;
+}
+
+.ring2-sim__watermark {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: calc(var(--ops-z-hud) + 2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 18px;
+  background: var(--ops-panel-hatch);
+  border: 1px solid var(--ops-amber-watch);
+  color: var(--ops-pale);
+  font-family: var(--ops-font-mono);
+  pointer-events: none;
+  text-align: center;
+}
+
+.ring2-sim__watermark[hidden] {
+  display: none;
+}
+
+.ring2-sim__watermark-text {
+  font-size: var(--ops-fs-asset);
+  font-weight: 700;
+  letter-spacing: 0.34em;
+  text-indent: 0.34em;
+}
+
+.ring2-sim__watermark-detail {
+  font-size: var(--ops-fs-sm);
+  letter-spacing: 0.1em;
+  opacity: 0.85;
+}
