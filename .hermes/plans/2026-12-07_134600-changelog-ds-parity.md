@@ -7,6 +7,7 @@
 **Tech Stack:** Vite 5 MPA, vanilla `src/changelog/` views, Node stdlib + git CLI scripts, `node:test` suites.
 
 **Tags:** changelog, traceability, design-system, preflight
+<!-- changelog: hide -->
 
 ---
 

@@ -8544,6 +8544,24 @@
      "state": "0/3"
     }
    ]
+  },
+  {
+   "sha": null,
+   "date": "2026-12-07",
+   "time": "14:01",
+   "hash": "dab21021",
+   "sections": [
+    {
+     "head": "Phase 1 — Changelog parity + preflight {#phase-1}",
+     "hash": "696364aa",
+     "state": "2/3"
+    },
+    {
+     "head": "Phase 2 — DS triad: tokens generator, gate, gallery canonical {#phase-2}",
+     "hash": "7ecabbb8",
+     "state": "0/3"
+    }
+   ]
   }
  ]
 }
