@@ -2,6 +2,7 @@
 import { fmtDate, dueOf } from '../changelog-parse.js';
 import { planStatus } from './raw-detail.js';
 import { graph, TIMELINE_TILE_ICON } from './graph.js';
+import { filterMenu } from './filter-menu.js';
 const INLINE_TAGS = 3;
 export function paintChips(root, ctx){
   const { list, pi, plan, sprints, si, active, day, sel, open, counts, plans, texts, statusFilter } = ctx;
@@ -24,42 +25,10 @@ export function paintChips(root, ctx){
     n,
     `)</button>`,
   ].join('')).join('');
-  const onCount = active.size + (statusFilter ? 1 : 0);
-  const filterCount = onCount ? `<span class="ds-chip-filter__n">${onCount}</span>` : `${counts.length}`;
-  const filterLabel = `Open filters, ${counts.length} tags${onCount ? `, ${onCount} active` : ''}`;
-  const statuses = [['done', 'Done'], ['incomplete', 'Incomplete'], ['cancelled', 'Cancelled']];
   const statusCounts = {};
   try { (plans || []).forEach((p) => { const s = planStatus(p); statusCounts[s] = (statusCounts[s] || 0) + 1; }); } catch {}
   const filterTab = ctx.filterTab === 'status' ? 'status' : 'tags';
-  const filterBtn = counts.length || statuses.length ? [
-    `<button class="ds-chip ds-chip-filter" data-filter-toggle data-tag-filter aria-haspopup="dialog" aria-expanded="false" aria-label="${filterLabel}">`,
-    `<svg class="ds-chip-filter__icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h12L9.5 8.2V12l-3 1.5V8.2L2 3z"/></svg> ${filterCount}`,
-    `</button>`,
-    `<div class="ds-tag-dropdown ds-filter-drawer" data-filter-drawer data-tag-dropdown hidden role="dialog" aria-label="Filters">`,
-    `<div class="ds-filter-tabs" role="tablist" aria-label="Filter categories">`,
-    `<button role="tab" class="ds-filter-tab${filterTab === 'tags' ? ' is-active' : ''}" data-filter-tab="tags" aria-selected="${filterTab === 'tags'}" ${filterTab === 'tags' ? 'aria-current="true"' : ''}>Tags${active.size ? ` · ${active.size}` : ''}</button>`,
-    `<button role="tab" class="ds-filter-tab${filterTab === 'status' ? ' is-active' : ''}" data-filter-tab="status" aria-selected="${filterTab === 'status'}" ${filterTab === 'status' ? 'aria-current="true"' : ''}>Status${statusFilter ? ` · 1` : ''}</button>`,
-    `</div>`,
-    `<div class="ds-filter-panels">`,
-    `<div data-filter-panel="tags" ${filterTab !== 'tags' ? 'hidden' : ''}>`,
-    counts.map(([t, n]) => [
-      `<label class="ds-tag-option">`,
-      `<input type="checkbox" data-tag-opt="${t}" ${active.has(t) ? 'checked' : ''}>`,
-      `${t} (${n})`,
-      `</label>`,
-    ].join('')).join(''),
-    `</div>`,
-    `<div data-filter-panel="status" ${filterTab !== 'status' ? 'hidden' : ''}>`,
-    statuses.map(([v, label]) => [
-      `<label class="ds-tag-option">`,
-      `<input type="radio" name="ds-status" data-status-opt="${v}" ${statusFilter === v ? 'checked' : ''}>`,
-      `${label} (${statusCounts[v] || 0})`,
-      `</label>`,
-    ].join('')).join(''),
-    `</div>`,
-    `</div>`,
-    `</div>`,
-  ].join('') : '';
+  const filterBtn = filterMenu({ counts, active, statusFilter, filterTab, statusCounts });
   const hasFilters = active.size > 0 || statusFilter || day;
   const clearBtn = hasFilters ? [
     `<button class="ds-chip-clear" data-tag-clear aria-label="Clear filters">`,

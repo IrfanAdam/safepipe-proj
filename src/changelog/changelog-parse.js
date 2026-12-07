@@ -79,23 +79,11 @@ export const anchorOf = (head) => {
   return m ? `${m[1].toLowerCase()}-${Number(m[2])}` : null;
 };
 
-const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// Canonical numeric anchor token: `task-05` ≡ `task-5`. Commit trailers are
-// often zero-padded while anchorOf() derives via Number(), so both sides are
-// canonicalized at match time (prefix case preserved — the CI twin handles
-// case). Digit boundaries below still apply, so `task-1` never hits `task-10`.
-const canonAnchors = (s) =>
-  String(s || '').replace(/((?:phase|task|step)-)0*(\d+)/gi, (_, p, n) => `${p}${Number(n)}`);
-// Digit-boundary match: `task-1` hits `{#task-1}` but never `{#task-10}`.
-export const anchorHit = (text, anchor) =>
-  new RegExp(`(?<![\\w-])${escRe(canonAnchors(anchor))}(?![\\d])`).test(canonAnchors(text));
-
-// Case-insensitive twin for whole-plan presence checks (unlinked triage):
-// a `#follow-up` trailer refers to the plan's `## Follow-up` heading,
-// which never matches the case-sensitive section rule. Digit boundaries
-// are kept, so `task-1` still never matches `task-10`.
-export const anchorHitCI = (text, anchor) =>
-  new RegExp(`(?<![\\w-])${escRe(canonAnchors(anchor))}(?![\\d])`, 'i').test(canonAnchors(text));
+// Anchor matching lives in ./changelog/anchor.js (extracted split — one rule
+// shared by hits()/unlinked()/plan-track). Re-exported here so every existing
+// `from './changelog-parse.js'` import keeps working (v0.4.0 contract).
+export { anchorHit, anchorHitCI, canonAnchors, stripBrace, trailerAnchor } from './changelog/anchor.js';
+import { anchorHit } from './changelog/anchor.js';
 
 // Section number for gate ownership (`Task 3` → 3, `Phase 03` → 3,
 // `Step 0` → 0). Falls back when the head carries no number — callers

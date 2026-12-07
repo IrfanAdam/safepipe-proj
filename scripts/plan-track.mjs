@@ -7,10 +7,18 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+// AUTOFIX:CONFIG start — preflight may rewrite these lines, keep the markers.
 const plansDir = join(root, '.hermes', 'plans');
 const manifestPath = join(root, 'src', 'ds', 'plan-manifest.json');
-const TRACKED = ['src', 'design-system', 'docs', 'scripts', 'public', '.agents', '.hermes', 'AGENTS.md', '*.html', 'vite.config.js', 'package.json'];
+const TRACKED = ['src', 'design-system', 'docs', 'scripts', 'public', '.agents', '.hermes', 'AGENTS.md', '*.html', 'vite.config.js', 'package.json', 'tests', '.gitignore', 'vercel.json', 'api'];;
+// AUTOFIX:CONFIG end
 const TAG = /\[plan:([^\]#\s]+)(?:#([^\]]+))?\]/;
+// Trailer = the subject tag (peer seam: crm ds-track trailerOf — subject is the
+// first line, line-anchored on purpose so prose that merely mentions a trailer
+// is not a trailer). anchor is brace-stripped at parse time (`{#phase-1}` →
+// `phase-1`); the bare token still digit-boundary-matches `{#phase-1}` bodies.
+import { trailerAnchor } from '../src/changelog/changelog/anchor.js';
+const trailerOf = (subject) => String(subject || '').trim().match(TAG);
 
 const git = (args) => {
   try {
@@ -28,8 +36,8 @@ if (log) {
   for (const line of log.split('\n').filter(Boolean)) {
     const [full, sha, date, time, ...rest] = line.split('|');
     const subject = rest.join('|');
-    const m = subject.match(TAG);
-    commits.push({ sha, full, date, time, subject, plan: m ? m[1] : null, anchor: m ? (m[2] || null) : null });
+    const m = trailerOf(subject);
+    commits.push({ sha, full, date, time, subject, plan: m ? m[1] : null, anchor: m ? trailerAnchor(m[2]) : null });
   }
 }
 

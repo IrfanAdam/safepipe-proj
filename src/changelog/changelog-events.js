@@ -6,6 +6,7 @@ import { saveDueOverride, saveDueConfirm, saveDuePending, confirmPublish, headin
 import { dueOf, split } from './changelog-parse.js';
 import { getSchedToken, clearSchedToken, clearSchedUser } from '../logic/schedule-auth.js';
 import { openScheduleGate } from './schedule-gate.js';
+import { showTip, hideTipEl } from './changelog/cursor-tip.js';
 import { showDueProgress, setDueProgressStep, hideDueProgress, isSyncWatchActive } from './due-progress.js';
 import { fetchSchedules } from './supabase-schedule.js';
 // Eventual git sync (reconciliation trigger): the pick-time fire-and-forget
@@ -1188,13 +1189,7 @@ export function bindChangelogEvents(root, st, helpers) {
       hidePop();
       const tip = root.querySelector('.ds-cursor-tip');
       if (!tip) return;
-      const inner = tip.querySelector('.ds-cursor-tip__text') || tip;
-      inner.textContent = todayEl.dataset.tip; tip.hidden = false;
-      const pad = 14; let x = e.clientX + pad, y = e.clientY + pad;
-      const r = tip.getBoundingClientRect();
-      if (x + r.width > innerWidth - 8) x = e.clientX - r.width - pad;
-      if (y + r.height > innerHeight - 8) y = e.clientY - r.height - pad;
-      tip.style.left = x + 'px'; tip.style.top = y + 'px';
+      showTip(tip, todayEl.dataset.tip, e.clientX, e.clientY);
       return;
     }
     // Row hover shows the row's own popover (first bout carries the data),
@@ -1214,13 +1209,7 @@ export function bindChangelogEvents(root, st, helpers) {
     hidePop();
     if (!tip) return;
     if (!el || !el.dataset.tip) { tip.hidden = true; return; }
-    const inner = tip.querySelector('.ds-cursor-tip__text') || tip;
-    inner.textContent = el.dataset.tip; tip.hidden = false;
-    const pad = 14; let x = e.clientX + pad, y = e.clientY + pad;
-    const r = tip.getBoundingClientRect();
-    if (x + r.width > innerWidth - 8) x = e.clientX - r.width - pad;
-    if (y + r.height > innerHeight - 8) y = e.clientY - r.height - pad;
-    tip.style.left = x + 'px'; tip.style.top = y + 'px';
+    showTip(tip, el.dataset.tip, e.clientX, e.clientY);
   };
   const onFocus = (e) => {
     const bout = e.target.closest ? e.target.closest('[data-tl-bout]') : null;
@@ -1230,7 +1219,7 @@ export function bindChangelogEvents(root, st, helpers) {
     const bout = e.target.closest ? e.target.closest('[data-tl-bout]') : null;
     if (bout) hidePop();
   };
-  const hideTip = () => { const t = root.querySelector('.ds-cursor-tip'); if (t) t.hidden = true; };
+  const hideTip = () => hideTipEl(root.querySelector('.ds-cursor-tip'));
   // Input-device tracking (see touchInput above): touch marks the device and
   // clears anything already showing; the next mouse/pen move or press clears
   // it again. touchstart/pointerdown both precede a tap's synthetic mousemove,
