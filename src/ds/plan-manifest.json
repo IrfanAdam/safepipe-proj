@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T08:48:11.170Z",
+  "generated": "2026-12-07T09:50:57.964Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -21,6 +21,15 @@
     "2026-12-07_134600-changelog-ds-parity.md"
   ],
   "commits": [
+    {
+      "sha": "96b5979",
+      "full": "96b5979d619e0b8cce5d2bd701ead341f256b0e3",
+      "date": "2026-12-07",
+      "time": "14:18",
+      "subject": "fix(twin): restore previous land tone [plan:2026-10-13_233337-ops3d-twin-work.md#phase-01]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-01"
+    },
     {
       "sha": "ec1ad38",
       "full": "ec1ad38159ecdf6c8a380aa241ccf7079e2d1818",
@@ -7511,11 +7520,9 @@
     }
   ],
   "wip": [
+    ".hermes/plans/2026-10-13_233337-ops3d-twin-work.md",
     "package.json",
     "public/version.json",
-    "src/ring2/overlays.js",
-    "src/ring2/terrain-shade.js",
-    "tests/deploy-stamp.test.js",
-    "tests/ring2-light.test.js"
+    "tests/deploy-stamp.test.js"
   ]
 }

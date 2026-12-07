@@ -87,15 +87,16 @@ describe('dueOf', () => {
     assert.equal(dueOf({ head: 'Task 1 — A', body: '## Task 1 — A\n*Due: 2026-10-20*\n- [x] **a** x' }), null);
     assert.equal(dueOf(null), null);
   });
-  it('finds the live Dues in the real corpus (2, both on incomplete sections)', () => {
-    // Pinned: twin-work Phases 01-02.
-    // (geo Phases 01-02 Due cleared at plan close 2026-12-06 — all 8 tasks done;
+  it('finds the live Dues in the real corpus (1, on an incomplete section)', () => {
+    // Pinned: twin-work Phase 02.
+    // (twin-work Phase 01 Due cleared at Phase 01 close 2026-12-07 — Task 1 done;
+    // geo Phases 01-02 Due cleared at plan close 2026-12-06 — all 8 tasks done;
     // realworld Phase 06 Due cleared at track-close;
     // prototype-screens Task 4 Due cleared at Task 5 integration close e7a09ca).
     // A Due added/cleared must update this pin.
     let n = 0;
     for (const p of corpus) for (const s of p.sprints) if (dueOf(s) !== null) n++;
-    assert.equal(n, 2);
+    assert.equal(n, 1);
   });
 });
 
