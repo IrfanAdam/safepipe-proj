@@ -35,6 +35,8 @@ import { mountAssetPanel } from './assets/panel.js';
 import { labelOf } from './assets/contract.js';
 import { createTimeFeed } from './time/feed.js';
 import { mountTimeBar } from './time/hud-time.js';
+import { createSceneTimeLayer } from './time/scene-time.js';
+import { createLiveSource, LIVE_REFRESH_MS } from './time/live.js';
 import { WORK_ORDERS } from './time/work-orders.js';
 import { loadFixture as loadWeatherFixture } from './feeds/weather.js';
 import { loadFixture as loadSeismicFixture } from './feeds/seismic.js';
@@ -246,6 +248,8 @@ let timeFeed = null;
 let timeBar = null;
 let lastTimeState = null;
 let lastTimeLive = true;
+let sceneTimeLayer = null;
+let liveSource = null;
 let registryPromise = null;
 let assetPointerDown = null;
 let assetTargetListeners = null;
@@ -451,10 +455,21 @@ function setTime(day) {
     const state = timeFeed.at(d);
     lastTimeState = state;
     lastTimeLive = false;
+    applyTimeScene(state);
     timeBar?.render?.(state, { live: false });
     return state;
   } catch {
     return null;
+  }
+}
+
+/** Push one feed state into the 3D consumer. Never throws (scene optional). */
+function applyTimeScene(state) {
+  try {
+    sceneTimeLayer?.apply?.(state);
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.warn('[ring2] scene time layer skipped a state:', err?.message ?? err);
   }
 }
 
@@ -530,11 +545,15 @@ async function initTwinUi() {
 
   // ---- Phase 03: 30-day feed + bar ---------------------------------------
   let feed = null;
+  let weatherFixture = null;
+  let seismicFixture = null;
   try {
     const [weather, seismic] = await Promise.all([
       loadWeatherFixture().catch(() => null),
       loadSeismicFixture().catch(() => null),
     ]);
+    weatherFixture = weather;
+    seismicFixture = seismic;
     feed = createTimeFeed({
       assets: registry?.list ?? [],
       weather,
@@ -553,6 +572,25 @@ async function initTwinUi() {
   }
   if (!feed) return;
   timeFeed = feed;
+
+  /* Phase 03 scene consumer: the feed state now reaches the twin (degraded
+   * asset rings, WO markers, wind streaks, temperature light, quake
+   * epicentres with a gated pulse). Markers fade with the mix so satellite
+   * mode keeps its photo. Guarded: a failed layer never breaks the bar. */
+  try {
+    if (twin?.scene) {
+      sceneTimeLayer = createSceneTimeLayer({
+        scene: twin.scene,
+        registry,
+        groundY: (x, z) => assetGroundY(x, z),
+        getMix: () => (mixCtl?.getMix ? mixCtl.getMix() : 100),
+      });
+    }
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.warn('[ring2] scene time layer unavailable:', err?.message ?? err);
+  }
+
   try {
     timeBar = mountTimeBar(root, {
       feed,
@@ -560,11 +598,44 @@ async function initTwinUi() {
       onState: (state, meta) => {
         lastTimeState = state;
         lastTimeLive = !!meta?.live;
+        applyTimeScene(state);
       },
     });
   } catch (err) {
     // eslint-disable-next-line no-console
     console.warn('[ring2] time bar unavailable:', err?.message ?? err);
+  }
+
+  /* Phase 03 live wiring: the bar's live tick asked the feed for "now";
+   * nothing ever asked the network. Refresh both keyless endpoints on a slow
+   * cadence and hand the results to the feed — the next 1 s tick paints them.
+   * Offline/failed fetch falls back to the loaded fixtures (live.js labels
+   * the source, never claims live). */
+  try {
+    liveSource = createLiveSource({
+      fallbackWeather: weatherFixture,
+      fallbackQuakes: seismicFixture?.quakes ?? [],
+    });
+    const refreshLive = () => {
+      liveSource.refresh()
+        .then((out) => {
+          if (!out) return;
+          if (out.weather) feed.supplyLiveWeather(out.weather);
+          if (Array.isArray(out.quakes) && out.quakes.length) feed.setQuakes(out.quakes);
+          // Repaint now so the first live reading does not wait for the tick.
+          try {
+            if (lastTimeLive && timeBar) timeBar.render(feed.liveAt(Date.now()), { live: true });
+          } catch { /* a failed repaint retries on the next tick */ }
+        })
+        .catch(() => { /* live refresh is best-effort */ });
+    };
+    const firstTimer = setTimeout(refreshLive, 1500);
+    firstTimer?.unref?.();
+    const liveTimer = setInterval(refreshLive, LIVE_REFRESH_MS);
+    liveTimer?.unref?.();
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.warn('[ring2] live feed wiring unavailable:', err?.message ?? err);
   }
 }
 
@@ -2728,6 +2799,10 @@ async function boot() {
     get assetPanel() { return assetPanel; },
     get time() { return timeFeed; },
     get timeBar() { return timeBar; },
+    get sceneTime() { return sceneTimeLayer; },
+    sceneTimeStats: () => { try { return sceneTimeLayer?.stats?.() ?? null; } catch { return null; } },
+    get liveSource() { return liveSource; },
+    refreshLive: (force = true) => { try { return liveSource?.refresh?.({ force }); } catch { return null; } },
     selectAsset: (key) => selectAsset(key),
     pickAt: (clientX, clientY) => pickAt(clientX, clientY),
     setTime: (day) => setTime(day),
@@ -3695,6 +3770,11 @@ async function boot() {
     try {
       twin.setTiltFade?.(pitch);
     } catch { /* cosmetic — never breaks the frame */ }
+    /* Phase 03 scene consumer animation (wind drift + gated quake pulse).
+     * One try/guard: a broken layer can never stall the frame. */
+    try {
+      sceneTimeLayer?.tick?.(nowMs());
+    } catch { /* markers are cosmetic — never break the frame */ }
     // Paint LAST: the map already holds this frame's pose (jumpTo above),
     // so both GL paints land in the same frame — no catch-up lag.
     // Frame-budget gated: full rate while the overlay can paint, keep-warm

@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T11:26:20.539Z",
+  "generated": "2026-12-07T12:20:00.533Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -21,6 +21,15 @@
     "2026-12-07_134600-changelog-ds-parity.md"
   ],
   "commits": [
+    {
+      "sha": "e0e438f",
+      "full": "e0e438f458da86716a7603195613e6da792b4343",
+      "date": "2026-12-07",
+      "time": "17:04",
+      "subject": "chore(ds): sync plan manifest [plan:2026-10-13_233337-ops3d-twin-work.md#phase-04]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-04"
+    },
     {
       "sha": "2dfb8ff",
       "full": "2dfb8ff6f4a86540f206d2d5b83414e3971aabf9",
@@ -7576,6 +7585,11 @@
   "wip": [
     "package.json",
     "public/version.json",
-    "tests/deploy-stamp.test.js"
+    "src/ring2/main.js",
+    "src/ring2/time/feed.js",
+    "src/ring2/time/live.js",
+    "src/ring2/time/scene-time.js",
+    "tests/deploy-stamp.test.js",
+    "tests/ring2-time-scene.test.js"
   ]
 }

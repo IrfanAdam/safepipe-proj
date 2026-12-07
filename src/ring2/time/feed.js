@@ -140,6 +140,14 @@ export function createTimeFeed({
 } = {}) {
   const hours = Array.isArray(weather?.hours) ? weather.hours : [];
   const quakeList = Array.isArray(quakes) ? quakes : Array.isArray(quakes?.quakes) ? quakes.quakes : [];
+  /** Replaceable catalogue: the live USGS fetch swaps it without rebuilding
+   * the feed (the bar's slider and window bounds stay pinned). A replacement
+   * is the live catalogue ONLY when the caller got one; empty means empty. */
+  let quakePool = quakeList;
+  /** Live weather supplied by the network path (time/live.js), with a TTL so
+   * a stale reading decays back to the fixture instead of posing as live. */
+  let suppliedWeather = null;
+  let suppliedUntil = -Infinity;
   const woList = Array.isArray(workOrders) ? workOrders : [];
 
   let endMs = NaN;
@@ -172,9 +180,36 @@ export function createTimeFeed({
     .filter(Boolean);
 
   function quakesAt(ms) {
-    return gateQuakes(quakeList)
+    return gateQuakes(quakePool)
       .filter(q => Number.isFinite(q.time) && q.time <= ms)
       .map(q => ({ ...q, pulse: pulseActive(q, ms, { pulseWindowHours: RISK.pulseWindowHours }) }));
+  }
+
+  /**
+   * Swap the seismic catalogue (live fetch). Returns the new size; the
+   * 30-day window and every other layer stay untouched.
+   */
+  function setQuakes(list) {
+    quakePool = Array.isArray(list) ? list : Array.isArray(list?.quakes) ? list.quakes : [];
+    stats.quakes = quakePool.length;
+    return quakePool.length;
+  }
+
+  /**
+   * Install a live weather reading fetched by time/live.js. It is used by
+   * liveAt() while younger than `ttlMs`, then decays to the fixture reading.
+   * Returns true when the reading was accepted.
+   */
+  function supplyLiveWeather(reading, { ttlMs = liveMaxAgeHours * 3_600_000 } = {}) {
+    if (!reading || !Number.isFinite(Number(reading.tempC))) {
+      suppliedWeather = null;
+      suppliedUntil = -Infinity;
+      return false;
+    }
+    const atMs = toMs(reading.time);
+    suppliedWeather = { ...reading, source: 'live' };
+    suppliedUntil = (Number.isFinite(atMs) ? atMs : Date.now()) + (Number.isFinite(ttlMs) ? ttlMs : 0);
+    return true;
   }
 
   function weatherAt(ms) {
@@ -214,9 +249,10 @@ export function createTimeFeed({
     const supplied = liveWeather && Number.isFinite(liveWeather.tempC) ? liveWeather : null;
     const stored = weather?.live && Number.isFinite(weather.live.tempC) ? weather.live : null;
     const storedAgeH = stored ? Math.abs(lastMs - (timeToMs(stored.time) || lastMs)) / 3_600_000 : Infinity;
+    const fresh = suppliedWeather && lastMs <= suppliedUntil ? suppliedWeather : null;
 
-    if (supplied || (stored && storedAgeH <= liveMaxAgeHours)) {
-      const live = supplied ?? stored;
+    if (supplied || fresh || (stored && storedAgeH <= liveMaxAgeHours)) {
+      const live = supplied ?? fresh ?? stored;
       chosen = {
         time: live.time,
         tempC: live.tempC,
@@ -253,5 +289,5 @@ export function createTimeFeed({
     thresholds: { minMag: RISK.minMag, maxRadiusKm: RISK.maxRadiusKm, pulseWindowHours: RISK.pulseWindowHours },
   };
 
-  return { at, liveAt, historyDays: HISTORY_DAYS, stats };
+  return { at, liveAt, setQuakes, supplyLiveWeather, historyDays: HISTORY_DAYS, stats };
 }
