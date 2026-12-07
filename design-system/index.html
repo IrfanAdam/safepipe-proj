@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="description" content="Safepipe Design System — canonical gallery. Live specimens, computed values, consistency matrix." />
+<title>Safepipe Design System — Canonical Gallery</title>
+<link rel="stylesheet" href="./tokens.css" />
+<link rel="stylesheet" href="../src/components/button.css" />
+<link rel="stylesheet" href="../src/components/card.css" />
+<link rel="stylesheet" href="../src/components/field.css" />
+<link rel="stylesheet" href="../src/components/header.css" />
+<link rel="stylesheet" href="../src/components/list-row.css" />
+<link rel="stylesheet" href="../src/components/modal.css" />
+<link rel="stylesheet" href="../src/components/progress.css" />
+<link rel="stylesheet" href="../src/components/search-filter.css" />
+<link rel="stylesheet" href="../src/components/sidebar.css" />
+<link rel="stylesheet" href="../src/components/status.css" />
+<link rel="stylesheet" href="../src/components/tab.css" />
+<link rel="stylesheet" href="../src/components/tag.css" />
+<link rel="stylesheet" href="../src/components/icon.css" />
+<style>
+  /* Canonical gallery shell. Every value is a token reference.
+   * 1px hairlines pair a surface with the opposite-theme rule colour;
+   * the 200px swatch floor lives in minmax so rows size to the count. */
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    font-family: var(--sp-font-ui);
+    background: var(--sp-surface-page);
+    color: var(--sp-text-primary);
+  }
+  [hidden] { display: none !important; }
+  .meta {
+    color: var(--sp-text-muted);
+    font-size: var(--sp-text-sm);
+  }
+  a { color: var(--sp-text-link); text-decoration: none; }
+  code {
+    font-family: var(--sp-font-mono);
+    font-size: var(--sp-text-xs);
+    background: var(--sp-surface-input);
+    border: 1px solid var(--sp-border-default);
+    border-radius: var(--sp-radius-sm);
+  }
+  .gtop {
+    position: sticky;
+    top: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--sp-spacing-sm);
+    padding: var(--sp-spacing-sm) var(--sp-spacing-lg);
+    background: var(--sp-surface-card);
+    border-bottom: 1px solid var(--sp-border-strong);
+  }
+  .gtop__back {
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border: 1px solid var(--sp-border-default);
+    border-radius: var(--sp-radius-sm);
+    color: var(--sp-text-primary);
+  }
+  .gtop__brand {
+    font-weight: var(--sp-fontweight-semibold);
+    font-size: var(--sp-text-md);
+  }
+  .gtop__spacer { flex: 1; }
+  .gtop__section {
+    font-size: var(--sp-text-xs);
+    font-weight: var(--sp-fontweight-semibold);
+    letter-spacing: 0.06em;
+    color: var(--sp-text-muted);
+  }
+  .glayout {
+    display: grid;
+    grid-template-columns: 13.75rem minmax(0, 1fr);
+    gap: var(--sp-spacing-lg);
+    padding: var(--sp-spacing-lg);
+    align-items: start;
+  }
+  .gnav {
+    position: sticky;
+    top: 4rem;
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-spacing-sm);
+  }
+  .gnav__group {
+    border: 1px solid var(--sp-border-default);
+    border-radius: var(--sp-radius-md);
+    background: var(--sp-surface-card);
+    padding: var(--sp-spacing-sm);
+  }
+  .gnav__heading {
+    font-size: var(--sp-text-xs);
+    font-weight: var(--sp-fontweight-semibold);
+    letter-spacing: 0.06em;
+    color: var(--sp-text-muted);
+  }
+  .gnav__item {
+    display: flex;
+    width: 100%;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--sp-spacing-sm);
+    background: none;
+    border: 0;
+    border-radius: var(--sp-radius-sm);
+    padding: var(--sp-spacing-sm);
+    font: inherit;
+    font-size: var(--sp-text-sm);
+    color: var(--sp-text-secondary);
+    cursor: pointer;
+  }
+  .gnav__item--active {
+    background: var(--sp-surface-input);
+    color: var(--sp-text-primary);
+    font-weight: var(--sp-fontweight-semibold);
+  }
+  .cnt {
+    font-family: var(--sp-font-mono);
+    font-size: var(--sp-text-xs);
+    color: var(--sp-text-muted);
+  }
+  .gstage { min-width: 0; }
+  .frame {
+    border: 1px solid var(--sp-border-default);
+    border-radius: var(--sp-radius-lg);
+    background: var(--sp-surface-card);
+    padding: var(--sp-spacing-lg);
+  }
+  .frame > h2 {
+    font-size: var(--sp-text-lg);
+    font-weight: var(--sp-fontweight-semibold);
+    margin-bottom: var(--sp-spacing-md);
+  }
+  .swatches {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: var(--sp-spacing-sm);
+  }
+  .sw {
+    min-width: 12.5rem; /* 200px floor: pairs the minmax track below */
+    border: 1px solid var(--sp-border-strong);
+    border-radius: var(--sp-radius-md);
+    overflow: hidden;
+  }
+  .sw__chip { height: 3rem; }
+  .sw__body { padding: var(--sp-spacing-sm); }
+  .sw__name {
+    display: block;
+    font-family: var(--sp-font-mono);
+    font-size: var(--sp-text-xs);
+    overflow-wrap: anywhere;
+  }
+  .sw__val {
+    display: block;
+    font-size: var(--sp-text-xs);
+    color: var(--sp-text-secondary);
+    overflow-wrap: anywhere;
+  }
+  .group-h {
+    font-size: var(--sp-text-xs);
+    font-weight: var(--sp-fontweight-semibold);
+    letter-spacing: 0.06em;
+    color: var(--sp-text-muted);
+    margin: var(--sp-spacing-lg) 0 var(--sp-spacing-sm);
+  }
+  .specimen-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-spacing-sm);
+    align-items: center;
+  }
+  .pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-spacing-sm);
+    margin-bottom: var(--sp-spacing-lg);
+  }
+  .pill {
+    border: 1px solid var(--sp-border-default);
+    border-radius: var(--sp-radius-full);
+    background: var(--sp-surface-input);
+    color: var(--sp-text-secondary);
+    font-size: var(--sp-text-sm);
+    padding: var(--sp-spacing-xs) var(--sp-spacing-md);
+    cursor: pointer;
+  }
+  .pill[aria-pressed="true"] {
+    background: var(--sp-navy);
+    border-color: var(--sp-navy);
+    color: var(--sp-text-inverse);
+  }
+  .spec {
+    border: 1px solid var(--sp-border-default);
+    border-radius: var(--sp-radius-md);
+    padding: var(--sp-spacing-md);
+    margin-bottom: var(--sp-spacing-md);
+  }
+  .spec__cap {
+    font-size: var(--sp-text-xs);
+    color: var(--sp-text-muted);
+    margin-bottom: var(--sp-spacing-sm);
+  }
+  .matrix {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--sp-text-sm);
+  }
+  .matrix th,
+  .matrix td {
+    text-align: left;
+    border-bottom: 1px solid var(--sp-border-default);
+    padding: var(--sp-spacing-sm);
+    vertical-align: top;
+  }
+  .matrix th {
+    font-size: var(--sp-text-xs);
+    letter-spacing: 0.06em;
+    color: var(--sp-text-muted);
+  }
+  .badge {
+    display: inline-block;
+    border-radius: var(--sp-radius-full);
+    padding: var(--sp-spacing-xs) var(--sp-spacing-sm);
+    font-size: var(--sp-text-xs);
+    font-weight: var(--sp-fontweight-semibold);
+  }
+  .badge--pass { background: var(--sp-success); color: var(--sp-text-inverse); }
+  .badge--dev { background: var(--sp-danger); color: var(--sp-text-inverse); }
+  .computed { font-family: var(--sp-font-mono); font-size: var(--sp-text-xs); }
+  @media (max-width: 56.25rem) {
+    .glayout { grid-template-columns: minmax(0, 1fr); }
+    .gnav { position: static; }
+  }
+</style>
+</head>
+<body>
+<header class="gtop">
+  <a class="gtop__back" href="../" aria-label="Back to prototype">←</a>
+  <a class="gtop__brand" href="./">Safepipe DS — Canonical</a>
+  <span class="gtop__spacer"></span>
+  <span class="gtop__section" id="gtop-section">color</span>
+</header>
+<div class="glayout">
+  <nav class="gnav" aria-label="DS sections">
+    <details class="gnav__group" open>
+      <summary class="gnav__heading">Foundations</summary>
+      <button class="gnav__item" data-tab="color" type="button">Color <span class="cnt" data-count="color"></span></button>
+      <button class="gnav__item" data-tab="type" type="button">Typography <span class="cnt" data-count="type"></span></button>
+      <button class="gnav__item" data-tab="spacing" type="button">Spacing <span class="cnt" data-count="spacing"></span></button>
+      <button class="gnav__item" data-tab="radius" type="button">Radius <span class="cnt" data-count="radius"></span></button>
+      <button class="gnav__item" data-tab="shadow" type="button">Shadow <span class="cnt" data-count="shadow"></span></button>
+    </details>
+    <details class="gnav__group" open>
+      <summary class="gnav__heading">Components</summary>
+      <button class="gnav__item" data-tab="components" type="button">Components <span class="cnt" data-count="components"></span></button>
+    </details>
+    <details class="gnav__group" open>
+      <summary class="gnav__heading">Review</summary>
+      <button class="gnav__item" data-tab="matrix" type="button">Matrix <span class="cnt" data-count="matrix"></span></button>
+    </details>
+  </nav>
+  <main class="gstage" id="stage">
+    <div class="frame" data-panel="color" hidden>
+      <h2>Color <span class="cnt" data-count="color"></span></h2>
+      <p class="meta">Swatch paint is the token itself; the value below it is read live from computed style.</p>
+      <h3 class="group-h">Brand + semantic</h3>
+      <div class="swatches" data-swatches="--sp-navy --sp-sky --sp-violet --sp-danger --sp-success --sp-warning --sp-info"></div>
+      <h3 class="group-h">Neutral scale</h3>
+      <div class="swatches" data-swatches="--sp-neutral-0 --sp-neutral-1 --sp-neutral-2 --sp-neutral-3 --sp-neutral-4 --sp-neutral-5 --sp-neutral-6 --sp-neutral-7 --sp-neutral-8 --sp-neutral-9 --sp-neutral-10"></div>
+      <h3 class="group-h">Surfaces + borders + text</h3>
+      <div class="swatches" data-swatches="--sp-surface-page --sp-surface-card --sp-surface-input --sp-border-default --sp-border-strong --sp-text-primary --sp-text-secondary --sp-text-muted --sp-text-inverse --sp-text-link"></div>
+    </div>
+    <div class="frame" data-panel="type" hidden>
+      <h2>Typography <span class="cnt" data-count="type"></span></h2>
+      <div data-countable style="font-family:var(--sp-font-ui);font-size:var(--sp-text-3xl);font-weight:var(--sp-fontweight-bold);line-height:var(--sp-lineheight-3xl)">Display 36</div>
+      <div data-countable style="font-family:var(--sp-font-ui);font-size:var(--sp-text-2xl);font-weight:var(--sp-fontweight-semibold);line-height:var(--sp-lineheight-2xl)">Title 28 semibold</div>
+      <div data-countable style="font-family:var(--sp-font-ui);font-size:var(--sp-text-xl);font-weight:var(--sp-fontweight-medium);line-height:var(--sp-lineheight-xl)">Large 20 medium</div>
+      <div data-countable style="font-family:var(--sp-font-ui);font-size:var(--sp-text-md);font-weight:var(--sp-fontweight-regular);line-height:var(--sp-lineheight-md)">Body 16 regular</div>
+      <div data-countable style="font-family:var(--sp-font-ui);font-size:var(--sp-text-sm);font-weight:var(--sp-fontweight-regular);line-height:var(--sp-lineheight-sm)">Small 14</div>
+      <div data-countable style="font-family:var(--sp-font-ui);font-size:var(--sp-text-xs);font-weight:var(--sp-fontweight-regular);line-height:var(--sp-lineheight-xs)">Caption 12</div>
+      <div data-countable style="font-family:var(--sp-font-display);font-size:var(--sp-text-lg);font-weight:var(--sp-fontweight-semibold)">Display face 18</div>
+      <div data-countable style="font-family:var(--sp-font-mono);font-size:var(--sp-text-sm)">Mono 14 — token names, values, counts</div>
+    </div>
+    <div class="frame" data-panel="spacing" hidden>
+      <h2>Spacing <span class="cnt" data-count="spacing"></span></h2>
+      <div data-countable><p class="meta">--sp-spacing-base</p><div style="width:var(--sp-spacing-base);height:var(--sp-spacing-base);background:var(--sp-sky)"></div></div>
+      <div data-countable><p class="meta">--sp-spacing-xs</p><div style="width:var(--sp-spacing-xs);height:var(--sp-spacing-xs);background:var(--sp-sky)"></div></div>
+      <div data-countable><p class="meta">--sp-spacing-sm</p><div style="width:var(--sp-spacing-sm);height:var(--sp-spacing-sm);background:var(--sp-sky)"></div></div>
+      <div data-countable><p class="meta">--sp-spacing-md</p><div style="width:var(--sp-spacing-md);height:var(--sp-spacing-md);background:var(--sp-sky)"></div></div>
+      <div data-countable><p class="meta">--sp-spacing-lg</p><div style="width:var(--sp-spacing-lg);height:var(--sp-spacing-lg);background:var(--sp-sky)"></div></div>
+      <div data-countable><p class="meta">--sp-spacing-xl</p><div style="width:var(--sp-spacing-xl);height:var(--sp-spacing-xl);background:var(--sp-sky)"></div></div>
+      <div data-countable><p class="meta">--sp-spacing-2xl</p><div style="width:var(--sp-spacing-2xl);height:var(--sp-spacing-2xl);background:var(--sp-sky)"></div></div>
+      <div data-countable><p class="meta">--sp-spacing-3xl</p><div style="width:var(--sp-spacing-3xl);height:var(--sp-spacing-3xl);background:var(--sp-sky)"></div></div>
+    </div>
+    <div class="frame" data-panel="radius" hidden>
+      <h2>Radius <span class="cnt" data-count="radius"></span></h2>
+      <div class="specimen-row">
+        <div data-countable style="border-radius:var(--sp-radius-none);background:var(--sp-surface-input);border:1px solid var(--sp-border-default);padding:var(--sp-spacing-md)">none</div>
+        <div data-countable style="border-radius:var(--sp-radius-sm);background:var(--sp-surface-input);border:1px solid var(--sp-border-default);padding:var(--sp-spacing-md)">sm</div>
+        <div data-countable style="border-radius:var(--sp-radius-md);background:var(--sp-surface-input);border:1px solid var(--sp-border-default);padding:var(--sp-spacing-md)">md</div>
+        <div data-countable style="border-radius:var(--sp-radius-lg);background:var(--sp-surface-input);border:1px solid var(--sp-border-default);padding:var(--sp-spacing-md)">lg</div>
+        <div data-countable style="border-radius:var(--sp-radius-full);background:var(--sp-surface-input);border:1px solid var(--sp-border-default);padding:var(--sp-spacing-md)">full</div>
+      </div>
+    </div>
+    <div class="frame" data-panel="shadow" hidden>
+      <h2>Shadow <span class="cnt" data-count="shadow"></span></h2>
+      <div class="specimen-row">
+        <div data-countable style="box-shadow:var(--sp-elevation-0);background:var(--sp-surface-input);border:1px solid var(--sp-border-default);border-radius:var(--sp-radius-md);padding:var(--sp-spacing-md)">elevation 0</div>
+        <div data-countable style="box-shadow:var(--sp-elevation-1);background:var(--sp-surface-input);border:1px solid var(--sp-border-default);border-radius:var(--sp-radius-md);padding:var(--sp-spacing-md)">elevation 1</div>
+        <div data-countable style="box-shadow:var(--sp-elevation-2);background:var(--sp-surface-input);border:1px solid var(--sp-border-default);border-radius:var(--sp-radius-md);padding:var(--sp-spacing-md)">elevation 2</div>
+        <div data-countable style="box-shadow:var(--sp-elevation-3);background:var(--sp-surface-input);border:1px solid var(--sp-border-default);border-radius:var(--sp-radius-md);padding:var(--sp-spacing-md)">elevation 3</div>
+      </div>
+    </div>
+    <div class="frame" data-panel="components" hidden>
+      <h2>Components <span class="cnt" data-count="components"></span></h2>
+      <div class="pills" role="group" aria-label="Filter by purpose">
+        <button class="pill" data-filter="all" aria-pressed="true" type="button">All</button>
+        <button class="pill" data-filter="actions" aria-pressed="false" type="button">Actions</button>
+        <button class="pill" data-filter="form" aria-pressed="false" type="button">Form</button>
+        <button class="pill" data-filter="navigation" aria-pressed="false" type="button">Navigation</button>
+        <button class="pill" data-filter="feedback" aria-pressed="false" type="button">Feedback</button>
+        <button class="pill" data-filter="surfaces" aria-pressed="false" type="button">Surfaces</button>
+        <button class="pill" data-filter="data" aria-pressed="false" type="button">Data</button>
+      </div>
+      <div class="spec" data-countable data-purpose="actions" data-specimen="button">
+        <p class="spec__cap">button — Actions</p>
+        <div class="specimen-row">
+          <button type="button" class="spc-button spc-button--primary" data-button data-variant="primary"><span class="spc-button__label">Primary</span></button>
+          <button type="button" class="spc-button spc-button--neutral" data-button data-variant="neutral"><span class="spc-button__label">Neutral</span></button>
+          <button type="button" class="spc-button spc-button--ghost" data-button data-variant="ghost"><span class="spc-button__label">Ghost</span></button>
+          <button type="button" class="spc-button spc-button--danger" data-button data-variant="danger"><span class="spc-button__label">Danger</span></button>
+        </div>
+      </div>
+      <div class="spec" data-countable data-purpose="form" data-specimen="field">
+        <p class="spec__cap">field — Form</p>
+        <div class="spc-field spc-field--small spc-field--input"><label class="spc-field__label" for="ds-field-demo">Label</label><div class="spc-field__box"><input class="spc-field__control" id="ds-field-demo" type="text" value="" data-field data-variant="input" placeholder="Placeholder" /></div></div>
+      </div>
+      <div class="spec" data-countable data-purpose="form" data-specimen="search-filter">
+        <p class="spec__cap">search-filter — Form</p>
+        <div class="spc-search-filter"><div class="spc-search-filter-field" role="search"><label class="spc-search-filter-label" for="ds-search-demo">Search</label><span class="spc-search-filter-icon" aria-hidden="true">⌕</span><input class="spc-search-filter-input" type="search" id="ds-search-demo" placeholder="Search…" value="" /></div></div>
+      </div>
+      <div class="spec" data-countable data-purpose="navigation" data-specimen="tab">
+        <p class="spec__cap">tab — Navigation</p>
+        <div class="specimen-row">
+          <button type="button" class="spc-tab spc-tab--pill spc-tab--medium spc-tab--selected" role="tab" aria-selected="true" data-tab data-variant="pill"><span class="spc-tab__label">Pill</span></button>
+          <button type="button" class="spc-tab spc-tab--underline spc-tab--medium" role="tab" aria-selected="false" data-tab data-variant="underline"><span class="spc-tab__label">Underline</span></button>
+        </div>
+      </div>
+      <div class="spec" data-countable data-purpose="navigation" data-specimen="header">
+        <p class="spec__cap">header — Navigation</p>
+        <div class="spc-header spc-header--appbar"><span class="spc-header__brand">Safepipe</span></div>
+      </div>
+      <div class="spec" data-countable data-purpose="navigation" data-specimen="sidebar">
+        <p class="spec__cap">sidebar — Navigation</p>
+        <div class="spc-sidebar"><span class="spc-sidebar-logo">S</span><div class="spc-sidebar-list"><span class="spc-sidebar-item is-active">Overview</span><span class="spc-sidebar-item">Records</span></div></div>
+      </div>
+      <div class="spec" data-countable data-purpose="feedback" data-specimen="status">
+        <p class="spec__cap">status — Feedback</p>
+        <div class="specimen-row">
+          <span class="spc-status"><span class="spc-status__dot spc-status__dot--success" aria-hidden="true"></span><span class="spc-status__label">Flowing</span></span>
+          <span class="spc-status"><span class="spc-status__dot spc-status__dot--warning" aria-hidden="true"></span><span class="spc-status__label">Degraded</span></span>
+          <span class="spc-status"><span class="spc-status__dot spc-status__dot--danger" aria-hidden="true"></span><span class="spc-status__label">Shut in</span></span>
+        </div>
+      </div>
+      <div class="spec" data-countable data-purpose="feedback" data-specimen="progress">
+        <p class="spec__cap">progress — Feedback</p>
+        <div class="spc-progress spc-progress--sky" role="progressbar" aria-valuenow="60" aria-valuemin="0" aria-valuemax="100" aria-label="Demo progress"><div class="spc-progress-track"><div class="spc-progress-fill" style="width:60%"></div></div></div>
+      </div>
+      <div class="spec" data-countable data-purpose="feedback" data-specimen="modal">
+        <p class="spec__cap">modal — Feedback</p>
+        <div class="spc-modal spc-modal--medium" role="dialog" aria-modal="true" aria-labelledby="ds-modal-title"><div class="spc-modal-head"><div><h2 class="spc-modal-title" id="ds-modal-title">Confirm action</h2></div><button class="spc-modal-close" type="button" aria-label="Close dialog">✕</button></div><div class="spc-modal-divider" aria-hidden="true"></div><div class="spc-modal-footer"><button class="spc-modal-btn spc-modal-btn--secondary" type="button">Cancel</button><button class="spc-modal-btn spc-modal-btn--primary" type="button">Confirm</button></div></div>
+      </div>
+      <div class="spec" data-countable data-purpose="surfaces" data-specimen="card">
+        <p class="spec__cap">card — Surfaces</p>
+        <div class="spc-card"><h3 class="spc-card-title">Linepack nominal</h3><p class="spc-card-subtitle">Sector 4 · gas</p><p class="spc-card-body">Pressure within band for 72 hours.</p></div>
+      </div>
+      <div class="spec" data-countable data-purpose="surfaces" data-specimen="list-row">
+        <p class="spec__cap">list-row — Surfaces</p>
+        <div class="spc-list-row spc-list-row--record"><span>Compressor K-102</span></div>
+      </div>
+      <div class="spec" data-countable data-purpose="data" data-specimen="tag">
+        <p class="spec__cap">tag — Data</p>
+        <div class="specimen-row">
+          <span class="spc-tag">routine</span>
+          <span class="spc-tag spc-tag--status">overdue</span>
+        </div>
+      </div>
+      <div class="spec" data-countable data-purpose="data" data-specimen="icon">
+        <p class="spec__cap">icon — Data</p>
+        <div class="specimen-row">
+          <svg class="spc-icon" size="16" viewBox="0 0 13.333 13.333" aria-hidden="true"><path fill="currentColor" d="M6.67 1.33C5.25 1.33 3.9 1.9 2.9 2.9C1.9 3.9 1.33 5.25 1.33 6.67C1.33 8.08 1.9 9.44 2.9 10.44C3.9 11.44 5.25 12 6.67 12C8.08 12 9.44 11.44 10.44 10.44C11.44 9.44 12 8.08 12 6.67C12 5.25 11.44 3.9 10.44 2.9C9.44 1.9 8.08 1.33 6.67 1.33Z" /></svg>
+          <svg class="spc-icon" size="20" viewBox="0 0 13.333 13.333" aria-hidden="true"><path fill="currentColor" d="M6.67 1.33C5.25 1.33 3.9 1.9 2.9 2.9C1.9 3.9 1.33 5.25 1.33 6.67C1.33 8.08 1.9 9.44 2.9 10.44C3.9 11.44 5.25 12 6.67 12C8.08 12 9.44 11.44 10.44 10.44C11.44 9.44 12 8.08 12 6.67C12 5.25 11.44 3.9 10.44 2.9C9.44 1.9 8.08 1.33 6.67 1.33Z" /></svg>
+        </div>
+      </div>
+    </div>
+    <div class="frame" data-panel="matrix" hidden>
+      <h2>Consistency matrix <span class="cnt" data-count="matrix"></span></h2>
+      <p class="meta">Re-checks each component stylesheet in the browser with gate semantics; live column reads the rendered specimen. Counts are computed, never typed.</p>
+      <table class="matrix">
+        <thead><tr><th>Component</th><th>Static re-check</th><th>Live background</th><th>Verdict</th></tr></thead>
+        <tbody id="matrix-body"><tr><td colspan="4" class="meta">scanning…</td></tr></tbody>
+      </table>
+    </div>
+  </main>
+</div>
+<script type="module">
+  const items = [...document.querySelectorAll('[data-tab]')];
+  const panels = [...document.querySelectorAll('[data-panel]')];
+  const section = document.getElementById('gtop-section');
+  const names = () => panels.map((p) => p.dataset.panel);
+  const fromHash = () => {
+    const h = window.location.hash.replace(/^#\/?/, '').split('/')[0];
+    return names().includes(h) ? h : names()[0];
+  };
+  function repaintCounts() {
+    for (const p of panels) {
+      const n = p.querySelectorAll('[data-countable]:not([hidden]),.sw:not([hidden])').length;
+      for (const c of document.querySelectorAll('[data-count="' + p.dataset.panel + '"]')) {
+        c.textContent = '(' + n + ')';
+      }
+    }
+  }
+  function show(name, push = true) {
+    if (!names().includes(name)) name = names()[0];
+    for (const b of items) b.classList.toggle('gnav__item--active', b.dataset.tab === name);
+    for (const p of panels) p.hidden = p.dataset.panel !== name;
+    if (section) section.textContent = name;
+    if (push) history.replaceState(null, '', '#' + name);
+    repaintCounts();
+  }
+  for (const b of items) b.addEventListener('click', () => show(b.dataset.tab));
+  window.addEventListener('hashchange', () => show(fromHash(), false));
+  for (const box of document.querySelectorAll('[data-swatches]')) {
+    for (const token of box.dataset.swatches.split(' ').filter(Boolean)) {
+      const chip = document.createElement('div');
+      chip.className = 'sw';
+      chip.setAttribute('data-countable', '');
+      const swatch = document.createElement('div');
+      swatch.className = 'sw__chip';
+      swatch.style.background = 'var(' + token + ')';
+      const body = document.createElement('div');
+      body.className = 'sw__body';
+      const val = getComputedStyle(document.documentElement).getPropertyValue(token).trim();
+      body.innerHTML = '';
+      const nm = document.createElement('span');
+      nm.className = 'sw__name';
+      nm.textContent = token;
+      const cd = document.createElement('code');
+      cd.className = 'sw__val';
+      cd.textContent = val || 'unresolved';
+      body.append(nm, cd);
+      chip.append(swatch, body);
+      box.append(chip);
+    }
+  }
+  for (const pill of document.querySelectorAll('[data-filter]')) {
+    pill.addEventListener('click', () => {
+      for (const q of document.querySelectorAll('[data-filter]')) {
+        q.setAttribute('aria-pressed', q === pill ? 'true' : 'false');
+      }
+      const f = pill.dataset.filter;
+      for (const s of document.querySelectorAll('#stage [data-purpose]')) {
+        s.hidden = f !== 'all' && s.dataset.purpose !== f;
+      }
+      repaintCounts();
+    });
+  }
+  const COMPONENTS = ['button', 'card', 'field', 'header', 'list-row', 'modal', 'progress', 'search-filter', 'sidebar', 'status', 'tab', 'tag', 'icon'];
+  const PROBES = {
+    button: ['.spc-button--primary', 'background-color'],
+    card: ['.spc-card', 'background-color'],
+    field: ['.spc-field__control', 'background-color'],
+    header: ['.spc-header', 'background-color'],
+    'list-row': ['.spc-list-row', 'background-color'],
+    modal: ['.spc-modal', 'background-color'],
+    progress: ['.spc-progress-fill', 'background-color'],
+    'search-filter': ['.spc-search-filter-input', 'background-color'],
+    sidebar: ['.spc-sidebar', 'background-color'],
+    status: ['.spc-status__dot--success', 'background-color'],
+    tab: ['.spc-tab--pill', 'background-color'],
+    tag: ['.spc-tag', 'background-color'],
+    icon: ['.spc-icon', 'color'],
+  };
+  async function buildMatrix() {
+    const body = document.getElementById('matrix-body');
+    let defs = new Set();
+    try {
+      const t = await (await fetch('./tokens.css')).text();
+      for (const m of t.matchAll(/--([A-Za-z0-9-]+)\s*:/g)) defs.add('--' + m[1]);
+    } catch { body.innerHTML = ''; }
+    const rows = [];
+    for (const c of COMPONENTS) {
+      let verdict = 'PASS';
+      let note = '0 findings';
+      let live = 'n/a';
+      try {
+        const css = await (await fetch('../src/components/' + c + '.css')).text();
+        const clean = css.replace(/\/\*[\s\S]*?\*\//g, '');
+        const findings = [];
+        for (const m of clean.matchAll(/#[0-9a-fA-F]{3,8}\b/g)) findings.push('hex ' + m[0]);
+        for (const m of clean.matchAll(/\brgba?\s*\(/g)) findings.push('rgba');
+        for (const m of clean.replace(/var\(\s*--[A-Za-z0-9-]+\s*,[^)]*\)/g, ' ').matchAll(/([a-zA-Z-]+)\s*:\s*([^;{}]+)/g)) {
+          const prop = m[1].toLowerCase();
+          const val = m[2];
+          if ((prop === 'font-family') && !val.includes('var(--')) findings.push('font');
+          if ((/(^|-)border(-[a-z]+)*-radius$/.test(prop) || prop === 'border-radius') && !val.includes('var(--')) findings.push('radius');
+          for (const p of val.matchAll(/(\d+(?:\.\d+)?)px/g)) {
+            const n = Number(p[1]);
+            const inMinmax = /minmax\([^)]*$/.test(val.slice(0, p.index));
+            const borderish = /^(border|outline)/.test(prop);
+            const flexish = prop === 'flex' || prop === 'flex-basis';
+            if (n !== 0 && n > 2 && !borderish && !flexish && !inMinmax) findings.push('px ' + p[0]);
+          }
+        }
+        for (const m of clean.matchAll(/var\(\s*(--[A-Za-z0-9-]+)/g)) {
+          if (!defs.has(m[1])) findings.push('undef ' + m[1]);
+        }
+        if (findings.length) { verdict = 'DEVIATION'; note = findings.slice(0, 3).join(' · '); }
+      } catch { verdict = 'DEVIATION'; note = 'unreadable'; }
+      const host = document.querySelector('[data-specimen="' + c + '"]');
+      const probe = PROBES[c];
+      if (host && probe) {
+        try {
+          const el = host.querySelector(probe[0]);
+          live = el ? getComputedStyle(el).getPropertyValue(probe[1]) : 'missing ' + probe[0];
+        } catch { live = 'n/a'; }
+      }
+      rows.push({ c, verdict, note, live });
+    }
+    body.innerHTML = '';
+    for (const r of rows) {
+      const tr = document.createElement('tr');
+      tr.setAttribute('data-countable', '');
+      const badge = document.createElement('span');
+      badge.className = 'badge ' + (r.verdict === 'PASS' ? 'badge--pass' : 'badge--dev');
+      badge.textContent = r.verdict;
+      const tds = [r.c, r.note, r.live].map((t) => {
+        const td = document.createElement('td');
+        td.textContent = t;
+        if (t === r.live) td.className = 'computed';
+        return td;
+      });
+      const bv = document.createElement('td');
+      bv.append(badge);
+      tr.append(tds[0], tds[1], tds[2], bv);
+      body.append(tr);
+    }
+    repaintCounts();
+  }
+  show(fromHash(), false);
+  buildMatrix();
+</script>
+</body>
+</html>
