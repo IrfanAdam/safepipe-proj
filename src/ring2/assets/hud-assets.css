@@ -7,9 +7,11 @@
 .ops-hud__asset {
   position: absolute;
   left: var(--ops-inset);
-  bottom: var(--ops-inset);
+  /* Clearance for the Phase-04 sim panel (sim.css pins it at bottom: 64px),
+   * so the asset panel stacks above it instead of covering its controls. */
+  bottom: 420px;
   width: 288px;
-  max-height: calc(100% - 200px);
+  max-height: min(330px, calc(100% - 480px));
   overflow: auto;
   display: flex;
   flex-direction: column;

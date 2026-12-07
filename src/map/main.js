@@ -88,6 +88,9 @@ import {
   parseTwinReadyMessage,
   parseTwinPaintedMessage,
 } from './twinlink.js';
+import { createMapOpsLayer } from './ops-markers.js';
+import { loadRegistry } from '../ring2/assets/registry.js';
+import { readOpsState, writeOpsState } from '../ring2/ops/state.js';
 
 const POSITRON_STYLE = 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json';
 const ESRI_IMAGERY = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
@@ -151,6 +154,12 @@ function readStoredSelection() {
 
 let selectedId = findSector(sectors, parseSectorParam(location.search))?.id
   ?? readStoredSelection();
+
+/* Phase 05: the selected Phase 02 asset / WO fixture. Restored from the same
+ * sessionStorage key the twin writes, so a map -> twin -> map trip keeps the
+ * selection even when the twin was the last surface to touch it. */
+let opsSelection = readOpsState();
+let mapOpsLayer = null;
 let twinOpen = false;
 let deckOverlay = null;
 let deckFeats = [];
@@ -260,6 +269,8 @@ window.__mapProbe = {
   // bearing) — the same read the dive-frame capture and the restore use, so a
   // measurement compares like with like.
   readCam: liveCamFrame,
+  ops: { ready: false },
+  getMap: () => mapRef,
 };
 
 function fallbackStyle() {
@@ -784,6 +795,10 @@ function liveFrame() {
     };
     if (Number.isFinite(pitch)) f.pitch = +pitch.toFixed(2);
     if (Number.isFinite(bearing)) f.bearing = +bearing.toFixed(2);
+    // Phase 05: carry the ops selection into every twin URL. twinUrl() only
+    // writes contract-valid values, and the twin restores them on boot.
+    if (opsSelection.asset) f.asset = opsSelection.asset;
+    if (opsSelection.wo) f.wo = opsSelection.wo;
     return f;
   } catch {
     return null;
@@ -6908,6 +6923,14 @@ function startAutoReverseWheelDrive(target) {
  * fresh open cancels them (no blanked twin, no yanked map). */
 function doCloseTwin(opts = {}) {
   try { stopAutoReverseWheelDrive(); } catch { /* auto drive teardown is best-effort */ }
+  /* Phase 05: the twin is the other writer of the shared ops selection.
+   * Re-read it on the way back so a twin-side selection (marker, WO row,
+   * search) is what the map highlights after the trip. */
+  try {
+    opsSelection = readOpsState(undefined);
+    mapOpsLayer?.setSelected?.(opsSelection);
+    window.__mapProbe.opsState = () => ({ ...opsSelection });
+  } catch { /* selection sync never breaks a close */ }
   // Handoff-3: if the overlay is the fullscreen element, drop fullscreen
   // silently first (flag cleared so fullscreenchange can't recede twice).
   try {
@@ -8726,6 +8749,43 @@ async function boot() {
     // per frame, which calls positionDomPins) — a second 'move' listener here
     // projected and wrote the same pins again on every move frame.
     positionDomPins(map);
+
+    /* ---- Phase 05: map-side ops markers / trails / crews ------------------
+     * Additive: the registry load is async and every failure is pushed to the
+     * existing errors array, never thrown into the map boot. Marker clicks
+     * write the shared selection; OPEN TWIN reuses the existing openTwin path
+     * (liveFrame now carries ?asset=&wo=). */
+    try {
+      loadRegistry()
+        .then((registry) => {
+          if (!registry) return;
+          mapOpsLayer = createMapOpsLayer({
+            map,
+            registry,
+            onSelect: (state) => {
+              opsSelection = state;
+              writeOpsState(state);
+              try {
+                window.__mapProbe.ops = { ...(window.__mapProbe.ops ?? {}), ...mapOpsLayer.stats() };
+              } catch { /* probe cosmetic */ }
+            },
+            onOpenTwin: (state) => {
+              opsSelection = state;
+              writeOpsState(state);
+              try { openTwin(selectedId ?? siteSector); } catch (err) { errors.push('OPS-OPEN: ' + (err && err.message)); }
+            },
+          });
+          try {
+            window.__mapProbe.ops = { ready: true, ...mapOpsLayer.stats() };
+            window.__mapProbe.opsState = () => ({ ...opsSelection });
+            window.__mapProbe.opsLayer = mapOpsLayer;
+          } catch { /* probe cosmetic */ }
+        })
+        .catch((err) => errors.push('OPS: ' + (err && err.message)));
+    } catch (err) {
+      errors.push('OPS: ' + (err && err.message));
+    }
+
     window.__mapProbe.ready = true;
     window.__mapProbe.satLayer = !!map.getLayer(SAT_LAYER_ID);
     // GATE-12-A NATIVE-ZOOM: native handlers stay ON — the journey rides

@@ -33,6 +33,15 @@ import { loadRegistry } from './assets/registry.js';
 import { createAssetPicker } from './assets/pick.js';
 import { mountAssetPanel } from './assets/panel.js';
 import { labelOf } from './assets/contract.js';
+import { focusPoseFor, FOCUS_TOLERANCE_PX } from './ops/focus.js';
+import { createTwinOpsLayer } from './ops/twin-layer.js';
+import { mountOpsPanel } from './ops/ops-panel.js';
+import { markerSetStats } from './ops/markers.js';
+import {
+  emptyOpsState, mergeOpsState, readOpsState, writeOpsState,
+} from './ops/state.js';
+import { workOrderById } from './ops/workorders.js';
+import { parseAssetParam, parseWoParam } from '../map/twinlink.js';
 import { createTimeFeed } from './time/feed.js';
 import { mountTimeBar } from './time/hud-time.js';
 import { createSceneTimeLayer } from './time/scene-time.js';
@@ -244,6 +253,10 @@ let assetRegistry = null;
 let assetPicker = null;
 let assetPanel = null;
 let assetHighlight = null;
+// Phase 05 ops layer: spatial markers/trails/crews + the WO/crew HUD list.
+let opsLayer = null;
+let opsPanel = null;
+let opsSelection = emptyOpsState();
 let timeFeed = null;
 let timeBar = null;
 let lastTimeState = null;
@@ -356,10 +369,10 @@ function setAssetHighlight(record) {
 
 /**
  * FOCUS: park the orbit on a record's anchor at a range derived from the
- * record's own size — max(w,d,h) * 4 + 300 m, clamped 450..2600 — so a 96 m
- * tank lands ~690 m out and a shed ~580 m, never the old fixed 2.4 km
- * overview. OrbitControls.minDistance is lowered to 250 m at asset mount so
- * the rails cannot clamp the close pose back out.
+ * record's own size via the pure ops/focus.js law — max(w,d,h) * 4 + 300 m,
+ * clamped 450..2600 — so a 96 m tank lands ~690 m out and a shed ~580 m,
+ * never the old fixed 2.4 km overview. OrbitControls.minDistance is lowered
+ * to 250 m at asset mount so the rails cannot clamp the close pose back out.
  */
 function focusAsset(record) {
   try {
@@ -373,49 +386,109 @@ function focusAsset(record) {
     const tz = Number(record.z);
     if (!Number.isFinite(tx) || !Number.isFinite(tz)) return null;
     const ty = assetGroundY(tx, tz);
-    const w = Number.isFinite(record.w) ? record.w : (Number.isFinite(record.r) ? record.r * 2 : 0);
-    const d = Number.isFinite(record.d) ? record.d : (Number.isFinite(record.r) ? record.r * 2 : 0);
-    const h = Number.isFinite(record.h) ? record.h : 6;
-    const span = Math.max(w, d, h, 1);
-    let range = Math.max(450, Math.min(2600, span * 4 + 300));
-    const minD = Number(twin.controls.minDistance);
-    if (Number.isFinite(minD) && minD > range) range = minD;
-    // Oblique NW view (315°): the same quarter the camera preset uses, so the
-    // focus keeps the shadow/side-lit reading instead of flipping the scene.
+    const pose = focusPoseFor(record, {
+      groundY: ty,
+      minDistance: twin.controls.minDistance,
+    });
+    if (!pose) return null;
+    twin.controls.target.set(pose.target.x, pose.target.y, pose.target.z);
+    twin.camera.position.set(pose.position.x, pose.position.y, pose.position.z);
+    twin.updateControls();
+    const view = twin.getPose();
+    return { target: pose.target, range: pose.range, span: pose.span, pose: view };
+  } catch {
+    return null;
+  }
+}
+
+/** Focus an arbitrary world point (crew positions have no registry record). */
+function focusPoint(x, z, range = 700) {
+  try {
+    if (!twin?.camera || !twin?.controls) return null;
+    const tx = Number(x);
+    const tz = Number(z);
+    if (!Number.isFinite(tx) || !Number.isFinite(tz)) return null;
+    try { cancelAssetFlight?.(); } catch { /* flight cancel is best-effort */ }
+    const ty = assetGroundY(tx, tz);
+    const r = Math.max(250, Math.min(2600, Number(range) || 700));
     const azim = (-45 * Math.PI) / 180;
     const polar = (58 * Math.PI) / 180;
     const sp = Math.sin(polar);
     const cp = Math.cos(polar);
     twin.controls.target.set(tx, ty, tz);
     twin.camera.position.set(
-      tx + range * sp * Math.sin(azim),
-      ty + range * cp,
-      tz + range * sp * Math.cos(azim),
+      tx + r * sp * Math.sin(azim),
+      ty + r * cp,
+      tz + r * sp * Math.cos(azim),
     );
     twin.updateControls();
-    const pose = twin.getPose();
-    return { target: { x: tx, y: ty, z: tz }, range, span, pose };
+    return { target: { x: tx, y: ty, z: tz }, range: r };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * THE selection path (Phase 05). A marker, a facility pick, a search result
+ * and a WO row all land here: panel + selection ring + time-bar readout +
+ * ops highlight + persisted map<->twin state. `focus` optionally runs the
+ * FOCUS pose. Hover previews deliberately do NOT call this (no time-bar
+ * churn, no persistence).
+ */
+function applySelection(record, { wo = undefined, source = 'marker', focus = false, persist = true } = {}) {
+  if (!record) return null;
+  try {
+    const nextWo = wo === undefined ? (opsSelection.wo ?? null) : wo;
+    opsSelection = mergeOpsState(opsSelection, { asset: record.key, wo: nextWo });
+    assetPanel?.show?.(record);
+    setAssetHighlight(record);
+    timeBar?.selectAsset?.(record);
+    opsLayer?.setSelected?.(record.key, opsSelection.wo);
+    opsPanel?.setSelected?.(opsSelection);
+    if (persist) writeOpsState(opsSelection);
+    const out = {
+      key: record.key,
+      title: labelOf(record),
+      cls: record.cls,
+      tier: record.tier,
+      source: record.source,
+      selectionSource: source,
+      wo: opsSelection.wo,
+      coords: `${Number(record.lat).toFixed(6)}, ${Number(record.lon).toFixed(6)}`,
+    };
+    if (focus) out.focus = focusAsset(record);
+    return out;
   } catch {
     return null;
   }
 }
 
 /** Show the panel (and highlight) for a registry key. Probe: __ring2.selectAsset. */
-function selectAsset(key) {
+function selectAsset(key, opts = {}) {
   try {
     const record = assetRegistry?.byKey?.get?.(key);
     if (!record) return null;
+    return applySelection(record, { ...opts, source: opts.source ?? 'api' });
+  } catch {
+    return null;
+  }
+}
+
+/** Hover preview: panel + ring only, no time-bar write, no stored selection. */
+function hoverAsset(record) {
+  try {
+    if (!record) {
+      // Restore the committed selection when the pointer leaves the marker.
+      const current = opsSelection.asset ? assetRegistry?.byKey?.get?.(opsSelection.asset) : null;
+      if (current) {
+        assetPanel?.show?.(current);
+        setAssetHighlight(current);
+      }
+      return null;
+    }
     assetPanel?.show?.(record);
     setAssetHighlight(record);
-    timeBar?.selectAsset?.(record);
-    return {
-      key: record.key,
-      title: labelOf(record),
-      cls: record.cls,
-      tier: record.tier,
-      source: record.source,
-      coords: `${Number(record.lat).toFixed(6)}, ${Number(record.lon).toFixed(6)}`,
-    };
+    return record.key;
   } catch {
     return null;
   }
@@ -437,10 +510,40 @@ function pickAt(clientX, clientY) {
       clearAssetHighlight();
       return null;
     }
-    assetPanel?.show?.(hit.record);
-    setAssetHighlight(hit.record);
-    timeBar?.selectAsset?.(hit.record);
-    return { key: hit.key, title: labelOf(hit.record), distance: hit.distance };
+    const out = applySelection(hit.record, { source: 'pick' });
+    if (!out) return null;
+    return { key: hit.key, title: out.title, distance: hit.distance };
+  } catch {
+    return null;
+  }
+}
+
+/** WO row / marker: select the WO's asset (and the WO) then focus it. */
+function selectWorkOrder(wo, record = null, { focus = false } = {}) {
+  try {
+    const fixture = wo?.id ? (workOrderById(wo.id) ?? wo) : wo;
+    if (!fixture) return null;
+    const asset = record ?? assetRegistry?.byKey?.get?.(fixture.assetKey) ?? null;
+    if (!asset) return null;
+    const out = applySelection(asset, {
+      wo: fixture.id,
+      source: 'work-order',
+      focus,
+    });
+    if (out) out.workOrder = fixture.id;
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/** Crew row / marker: highlight and centre the modelled crew. */
+function selectCrew(state) {
+  try {
+    if (!state || !Number.isFinite(Number(state.x))) return null;
+    opsLayer?.setCrewFocus?.(state.id);
+    const focus = focusPoint(state.x, state.z, 620);
+    return { id: state.id, label: state.label, x: state.x, z: state.z, focus };
   } catch {
     return null;
   }
@@ -456,6 +559,9 @@ function setTime(day) {
     lastTimeState = state;
     lastTimeLive = false;
     applyTimeScene(state);
+    opsPanel?.setDay?.(d);
+    opsPanel?.setFeedState?.(state);
+    opsLayer?.setDay?.(d);
     timeBar?.render?.(state, { live: false });
     return state;
   } catch {
@@ -521,6 +627,7 @@ async function initTwinUi() {
     assetPanel = mountAssetPanel(root, {
       registry,
       onFocus: focusAsset,
+      onSelect: (record) => applySelection(record, { source: 'search' }),
       onClose: clearAssetHighlight,
     });
   } catch (err) {
@@ -540,6 +647,40 @@ async function initTwinUi() {
     } catch (err) {
       // eslint-disable-next-line no-console
       console.warn('[ring2] asset picker unavailable:', err?.message ?? err);
+    }
+  }
+
+  /* ---- Phase 05: spatial ops layer + WO/crew list -----------------------
+   * Markers/trails/crews project from the twin camera every frame; the list
+   * is the text side of the same fixtures. Both are additive: a failure here
+   * leaves the Phase 02/03 UI exactly as it was. */
+  if (registry) {
+    try {
+      opsLayer = createTwinOpsLayer({
+        container: twinDiv?.parentElement ?? el,
+        camera: twin.camera,
+        registry,
+        yAt: (x, z) => assetGroundY(x, z),
+        onSelect: (record) => applySelection(record, { source: 'marker' }),
+        onHover: (record) => hoverAsset(record),
+        onWorkOrder: (wo, record) => selectWorkOrder(wo, record, { focus: true }),
+        onCrew: (state) => selectCrew(state),
+      });
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn('[ring2] ops layer unavailable:', err?.message ?? err);
+    }
+    try {
+      opsPanel = mountOpsPanel(root, {
+        registry,
+        onWorkOrder: (wo, record) => selectWorkOrder(wo, record, { focus: true }),
+        onCrew: (state) => selectCrew(state),
+        onTrails: (on) => opsLayer?.setTrails?.(on),
+        getCrewStates: () => opsLayer?.crewStates?.() ?? [],
+      });
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn('[ring2] ops panel unavailable:', err?.message ?? err);
     }
   }
 
@@ -599,6 +740,11 @@ async function initTwinUi() {
         lastTimeState = state;
         lastTimeLive = !!meta?.live;
         applyTimeScene(state);
+        if (meta?.live) {
+          const liveDay = timeFeed?.historyDays ?? 30;
+          opsLayer?.setDay?.(liveDay);
+          opsPanel?.setDay?.(liveDay);
+        }
       },
     });
   } catch (err) {
@@ -637,6 +783,24 @@ async function initTwinUi() {
     // eslint-disable-next-line no-console
     console.warn('[ring2] live feed wiring unavailable:', err?.message ?? err);
   }
+  /* ---- Phase 05: restore the map<->twin selection -----------------------
+   * URL wins (?asset=&wo= written by twinlink.twinUrl), then the shared
+   * sessionStorage state (map marker click / prior twin selection). */
+  try {
+    const qAsset = parseAssetParam(location.search);
+    const qWo = parseWoParam(location.search);
+    const stored = readOpsState();
+    const initial = qAsset
+      ? { asset: qAsset, wo: qWo }
+      : stored;
+    if (initial.asset) {
+      opsSelection = mergeOpsState(opsSelection, initial);
+      selectAsset(initial.asset, { wo: initial.wo, source: 'restore' });
+    } else if (initial.wo) {
+      const fixture = workOrderById(initial.wo);
+      if (fixture) selectWorkOrder(fixture);
+    }
+  } catch { /* restore is best-effort; the page stays usable */ }
 }
 
 
@@ -2496,6 +2660,11 @@ async function boot() {
       if (!isTwinRetargetMessage(e?.data)) return;
       const f = parseTwinRetargetFrame(e?.data);
       if (!f) return;
+      /* Phase 05: a reused warm shell receives the map's selection on the
+       * retarget message (no navigation happened, so no ?asset= URL). */
+      try {
+        if (f.asset) selectAsset(f.asset, { wo: f.wo, source: 'retarget' });
+      } catch { /* selection on a retarget is best-effort */ }
       if (!handoff || handoff.phase !== 'hold') return;
       /* ANCHOR LAW (see the boot anchor): a retarget may only MOVE the
        * anchor while the new frame's center is still over the sector. A
@@ -2797,6 +2966,29 @@ async function boot() {
     get assets() { return assetRegistry; },
     get assetPicker() { return assetPicker; },
     get assetPanel() { return assetPanel; },
+    get opsLayer() { return opsLayer; },
+    get opsPanel() { return opsPanel; },
+    ops: {
+      state: () => ({ ...opsSelection }),
+      markers: () => markerSetStats(),
+      select: (key, opts) => selectAsset(key, opts),
+      hover: (key) => hoverAsset(key ? assetRegistry?.byKey?.get?.(key) : null),
+      selectWorkOrder: (id, opts) => {
+        const fixture = workOrderById(id);
+        return fixture ? selectWorkOrder(fixture, null, opts) : null;
+      },
+      selectCrew: (id) => selectCrew(opsLayer?.crewStates?.().find((s) => s.id === id) ?? null),
+      crews: () => opsLayer?.crewStates?.() ?? [],
+      setDay: (day) => setTime(day),
+      setTrails: (on) => opsLayer?.setTrails?.(on),
+      screenPositions: () => opsLayer?.screenPositions?.() ?? {},
+      measureFocus: (key) => {
+        const record = assetRegistry?.byKey?.get?.(key);
+        return record ? opsLayer?.measureAnchor?.(record, 0) : null;
+      },
+      stats: () => opsLayer?.stats?.() ?? null,
+      tolerancePx: FOCUS_TOLERANCE_PX,
+    },
     get time() { return timeFeed; },
     get timeBar() { return timeBar; },
     get sceneTime() { return sceneTimeLayer; },
@@ -3672,6 +3864,9 @@ async function boot() {
       }
     } catch { /* ring never breaks the frame */ }
     twin.updateControls();
+    /* Phase 05: project the ops markers/trails/crews with the settled camera.
+     * Additive and guarded — the layer is null until registry boot finishes. */
+    try { opsLayer?.update?.(); } catch { /* ops layer never breaks the frame */ }
     twinFrames++;
     const pose = twin.getPose();
     const viewportPx = Math.max(twinDiv.clientHeight || window.innerHeight, 1);

@@ -116,9 +116,15 @@ const el = (tag, className, text) => {
  * @param {object} opts
  * @param {object} opts.registry
  * @param {(record: object) => void} [opts.onFocus]
+ * @param {(record: object) => void} [opts.onSelect] full selection path
  * @param {() => void} [opts.onClose]
  */
-export function mountAssetPanel(root, { registry = null, onFocus = null, onClose = null } = {}) {
+export function mountAssetPanel(root, {
+  registry = null,
+  onFocus = null,
+  onSelect = null,
+  onClose = null,
+} = {}) {
   if (!root) throw new Error('mountAssetPanel: root element required');
 
   const panel = el('div', 'ops-hud__asset');
@@ -214,7 +220,13 @@ export function mountAssetPanel(root, { registry = null, onFocus = null, onClose
       btn.appendChild(name);
       btn.appendChild(meta);
       btn.addEventListener('click', () => {
-        show(record);
+        // Phase 05 Task 26: a search hit takes the SAME selection path as a
+        // marker/pick (panel + ring + time-bar readout + persistence), then
+        // focuses — no dead-end branch that skipped the highlight.
+        try {
+          if (onSelect) onSelect(record);
+          else show(record);
+        } catch { /* selection is best-effort — the panel stays readable */ }
         try {
           onFocus?.(record);
         } catch { /* focus is best-effort — the panel stays readable */ }

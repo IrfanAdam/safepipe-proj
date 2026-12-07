@@ -6,6 +6,26 @@ import { H3_RES, HEALTH_RANK, worstHealth } from './feed.js';
 
 export const TWIN_PAGE = './ops3d-ring2.html';
 export const SECTOR_PARAM = 'sector';
+// Phase 05 Task 24: the twin URL also addresses the selected Phase 02 asset
+// (and, when present, the selected WO fixture) so a map -> twin trip preserves
+// the selection the user made on the map. Keys are validated against the
+// registry contract's own prefix grammar here; the twin re-normalises through
+// ops/state.js before touching a panel.
+export const ASSET_PARAM = 'asset';
+export const WO_PARAM = 'wo';
+const ASSET_KEY_RE = /^(?:osm:[a-z]+:\d+(?:#\d+)?|t0:[a-z0-9-]+|zone:[a-z0-9-]+)$/;
+const WO_ID_RE = /^wo-\d{2}-\d{3}$/;
+
+/** True for a key the Phase 02 registry can own. */
+export function isTwinAssetKey(value) {
+  return typeof value === 'string' && ASSET_KEY_RE.test(value);
+}
+
+/** True for a deterministic WO fixture id. */
+export function isTwinWorkOrderId(value) {
+  return typeof value === 'string' && WO_ID_RE.test(value);
+}
+
 export const TWIN_CLOSE_MSG = 'safepipe-twin-close';
 // Handoff-3 Lane 1: twin->parent fullscreen protocol. The twin iframe posts
 // { type: TWIN_FS_MSG, on: true/false }; the parent fullscreen-toggles the
@@ -62,6 +82,10 @@ export function buildTwinRetargetMessage(frame) {
     if (Number.isFinite(b)) out.bearing = b;
     const p = Number(frame.pitch);
     if (Number.isFinite(p)) out.pitch = p;
+    // Phase 05: a warm shell is retargeted, not navigated — the selection has
+    // to ride the retarget payload or the map's chosen asset never reaches it.
+    if (isTwinAssetKey(frame.asset)) out.asset = frame.asset;
+    if (isTwinWorkOrderId(frame.wo)) out.wo = frame.wo;
     return { type: TWIN_RETARGET_MSG, frame: out };
   } catch {
     return null;
@@ -133,8 +157,10 @@ export function sectorH3Map(sectors) {
 }
 
 /** Twin overlay URL for a sector H3 index (embed=1 => posts close msg on Esc).
- * Optional handoff frame {cx,cy,z,bearing,pitch} (map center lng/lat + zoom at bounds) is
- * appended as &cx=&cy=&z=[&bearing=][&pitch=] so the twin opens on the staged view. */
+ * Optional handoff frame {cx,cy,z,bearing,pitch,asset,wo} (map center lng/lat
+ * + zoom at bounds) is appended as &cx=&cy=&z=[&bearing=][&pitch=] so the twin
+ * opens on the staged view. `asset` (Phase 02 registry key) and `wo` (fixture
+ * id) ride along so the map -> twin trip preserves the ops selection. */
 export function twinUrl(h3, frame = null) {
   let url = `${TWIN_PAGE}?sector=${encodeURIComponent(h3)}&embed=1`;
   if (
@@ -153,8 +179,40 @@ export function twinUrl(h3, frame = null) {
       if (Number.isFinite(+frame.bearing)) url += `&bearing=${encodeURIComponent(+frame.bearing)}`;
       if (Number.isFinite(+frame.pitch)) url += `&pitch=${encodeURIComponent(+frame.pitch)}`;
     } catch { /* pose params are best-effort */ }
+    // OPS SELECTION (Phase 05): only contract-valid values are ever written,
+    // so a junk frame cannot put an executable/unknown key in the URL.
+    try {
+      if (isTwinAssetKey(frame.asset)) {
+        url += `&${ASSET_PARAM}=${encodeURIComponent(frame.asset)}`;
+      }
+      if (isTwinWorkOrderId(frame.wo)) {
+        url += `&${WO_PARAM}=${encodeURIComponent(frame.wo)}`;
+      }
+    } catch { /* selection params are best-effort */ }
   }
   return url;
+}
+
+/** Parse ?asset=<registry-key> from a search string. Null when absent/bad. */
+export function parseAssetParam(search = '') {
+  try {
+    const q = new URLSearchParams(String(search).replace(/^[?]/, ''));
+    const value = q.get(ASSET_PARAM);
+    return isTwinAssetKey(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Parse ?wo=<fixture-id> from a search string. Null when absent/bad. */
+export function parseWoParam(search = '') {
+  try {
+    const q = new URLSearchParams(String(search).replace(/^[?]/, ''));
+    const value = q.get(WO_PARAM);
+    return isTwinWorkOrderId(value) ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 /** H3 cell -> LngLatBoundsLike [[minLng,minLat],[maxLng,maxLat]] for fitBounds.
