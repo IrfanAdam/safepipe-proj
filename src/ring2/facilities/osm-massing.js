@@ -6,7 +6,7 @@
 //   · buildings — extruded prisms from real OSM footprints, merged by kind,
 //                 with a baked vertical wall gradient (0.6x base -> 1.0x top)
 //                 so every facade reads as ambient occlusion
-//   · roof edges — one merged LineSegments for footprints >= 800 m²
+//   · roof edges — one merged LineSegments for footprints >= 300 m²
 //   · tanks     — one InstancedMesh of multi-part tanks (dark base ring,
 //                 gradient shell, proud top rim, darker roof disc)
 //   · roads     — flat ribbon meshes merged by width class
@@ -75,10 +75,12 @@ export const ROOF_EDGE_OPACITY = 0.65;
  * must still read through it (a solid landuse fill turned the whole terminal
  * into one flat dark polygon in the first smoke capture). */
 export const PAVING_OPACITY = 0.22;
-/** Contact decals: 0.45 mesh opacity over a 0.35-alpha texture core
- * (~0.16 net at centre) — a shadow hint, never a black splat. */
-export const AO_OPACITY = 0.45;
-export const AO_TEXTURE_ALPHA = 0.35;
+/** Contact decals: 0.52 mesh opacity over a 0.40-alpha texture core, with the
+ * dark core held to 0.90 of the card radius (~0.18 net where the skirt is
+ * visible) — a shadow hint, never a black splat. The earlier 0.45 x 0.35 card
+ * fell off at 0.82 of the radius, so the 1.5 m skirt sat in the faint tail. */
+export const AO_OPACITY = 0.52;
+export const AO_TEXTURE_ALPHA = 0.40;
 /* Contact-AO draw passes. three splits a transparent DoubleSide draw into two
  * passes (back then front) unless forceSinglePass is set, which made the AO
  * card cost two calls — the massing measured 19 draw calls, one over the
@@ -122,8 +124,10 @@ function colorFor(hex, variation = 0) {
 
 /**
  * Soft radial shadow card, generated in JS (no committed texture). The dark
- * core holds to 0.82 of the card radius so the skirt just outside a wall is
- * still dark; it fades to zero at the card edge.
+ * core holds to 0.90 of the card radius so the skirt just outside a wall is
+ * still dark, then it drops steeply to zero at the card edge. Holding the core
+ * further out is what lets the card widen without washing the visible ring to
+ * the faint tail of the gradient (the walls hide the inner 85% of the card).
  */
 function makeContactAoTexture() {
   try {
@@ -137,8 +141,9 @@ function makeContactAoTexture() {
     const half = size / 2;
     const g = ctx.createRadialGradient(half, half, 0, half, half, half);
     g.addColorStop(0, `rgba(0,0,0,${AO_TEXTURE_ALPHA})`);
-    g.addColorStop(0.55, `rgba(0,0,0,${AO_TEXTURE_ALPHA * 0.94})`);
-    g.addColorStop(0.82, `rgba(0,0,0,${AO_TEXTURE_ALPHA * 0.68})`);
+    g.addColorStop(0.55, `rgba(0,0,0,${AO_TEXTURE_ALPHA * 0.98})`);
+    g.addColorStop(0.90, `rgba(0,0,0,${AO_TEXTURE_ALPHA * 0.86})`);
+    g.addColorStop(0.97, `rgba(0,0,0,${AO_TEXTURE_ALPHA * 0.34})`);
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, size, size);

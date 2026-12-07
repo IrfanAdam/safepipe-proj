@@ -18,7 +18,7 @@ export const WALL_SHADE_BASE = 0.6;
 export const WALL_SHADE_TOP = 1.0;
 
 /** Footprints at or above this area get a merged roof-edge line. */
-export const ROOF_EDGE_MIN_AREA_M2 = 800;
+export const ROOF_EDGE_MIN_AREA_M2 = 300;
 /** Roof-edge lines sit this far above the roof plane (z-fight guard). */
 export const ROOF_EDGE_LIFT_M = 0.05;
 
@@ -32,10 +32,13 @@ export const CURB_MIN_ROAD_WIDTH_M = 6;
 /** Curb strips float just above the road quad. */
 export const CURB_LIFT_M = 0.05;
 
-/** Building contact-AO quad expands the footprint bbox by this much (m). */
-export const AO_BUILDING_EXPAND_M = 1.5;
+/** Building contact-AO quad expands the footprint bbox by this much (m).
+ * 3.5 m — at the 1.2 km close-up a 1.5 m ring is barely 2 px, so the card was
+ * drawing its own falloff instead of a shadow; the widened skirt reads as
+ * contact darkening around the walls without reaching the next structure. */
+export const AO_BUILDING_EXPAND_M = 3.5;
 /** Tank contact-AO quad radius = r * this. */
-export const AO_TANK_EXPAND = 1.35;
+export const AO_TANK_EXPAND = 1.5;
 
 /** Radial segments for the instanced tank shell/rims/roof. */
 export const TANK_RADIAL_SEGMENTS = 24;
@@ -46,13 +49,13 @@ export const TANK_RADIAL_SEGMENTS = 24;
  * proportional on every tank. Shades are multipliers on TANK_COLOR.
  */
 export const TANK_PARTS = Object.freeze({
-  baseBand: 0.05,     // darker base ring: 0 .. baseBand
+  baseBand: 0.075,    // darker base ring: 0 .. baseBand
   shellTop: 0.94,     // gradient shell: baseBand .. shellTop
   rimRadius: 1.02,    // top rim lip sits proud of the shell
   shellRadius: 1.0,
   roofRadius: 1.02,   // disc closes the rim's top opening (no see-through hole)
   roofY: 0.995,       // roof disc, just under the rim top -> reads as a lip
-  baseShade: 0.55,
+  baseShade: 0.44,
   rimShade: 0.9,
   roofShade: 0.74,
 });

@@ -40,10 +40,12 @@ test('wallShade: out-of-range and garbage clamp to the endpoints', () => {
   assert.equal(wallShade('0.5'), WALL_SHADE_BASE); // strings are not shade inputs
 });
 
-test('roofEdgeEligible: >= 800 m² by default, threshold configurable', () => {
-  assert.equal(ROOF_EDGE_MIN_AREA_M2, 800);
-  assert.equal(roofEdgeEligible(800), true);
-  assert.equal(roofEdgeEligible(799.99), false);
+test('roofEdgeEligible: >= 300 m² by default, threshold configurable', () => {
+  // Lowered 800 -> 300: the 3 km NEAR left the 300-800 m² halls as flat roof
+  // planes; the snapshot gains 305 outlined footprints (1440 -> 3075 segments).
+  assert.equal(ROOF_EDGE_MIN_AREA_M2, 300);
+  assert.equal(roofEdgeEligible(300), true);
+  assert.equal(roofEdgeEligible(299.99), false);
   assert.equal(roofEdgeEligible(5000), true);
   assert.equal(roofEdgeEligible(100, 50), true);
   assert.equal(roofEdgeEligible(100, 500), false);
@@ -80,10 +82,12 @@ test('curb gate: only ribbons >= 6 m carry curbs', () => {
   for (const w of [6, 7.5, 9, 12]) assert.ok(w >= CURB_MIN_ROAD_WIDTH_M, `${w} m curbed`);
 });
 
-test('aoQuadForBuilding: bbox expanded by 1.5 m, four corners, order-free', () => {
-  assert.equal(AO_BUILDING_EXPAND_M, 1.5);
+test('aoQuadForBuilding: bbox expanded by 3.5 m, four corners, order-free', () => {
+  // 3.5 m, not 1.5 m: at the 1.2 km close-up a 1.5 m skirt is ~2 px, so the
+  // card rendered its own falloff instead of a contact shadow.
+  assert.equal(AO_BUILDING_EXPAND_M, 3.5);
   const q = aoQuadForBuilding(0, 10, 0, 20);
-  assert.deepEqual(q, [[-1.5, -1.5], [11.5, -1.5], [11.5, 21.5], [-1.5, 21.5]]);
+  assert.deepEqual(q, [[-3.5, -3.5], [13.5, -3.5], [13.5, 23.5], [-3.5, 23.5]]);
   assert.equal(q.length, 4);
   // Reversed corners describe the same card.
   assert.deepEqual(aoQuadForBuilding(10, 0, 20, 0), q);
@@ -91,27 +95,27 @@ test('aoQuadForBuilding: bbox expanded by 1.5 m, four corners, order-free', () =
   assert.deepEqual(aoQuadForBuilding(0, 10, 0, 20, 0), [[0, 0], [10, 0], [10, 20], [0, 20]]);
 });
 
-test('aoQuadForTank: square card at r * 1.35 around the tank', () => {
-  assert.equal(AO_TANK_EXPAND, 1.35);
+test('aoQuadForTank: square card at r * 1.5 around the tank', () => {
+  assert.equal(AO_TANK_EXPAND, 1.5);
   const q = aoQuadForTank(10);
-  const e = 13.5;
+  const e = 15;
   assert.deepEqual(q, [[-e, -e], [e, -e], [e, e], [-e, e]]);
   assert.equal(q.length, 4);
   // Half-extent scales linearly with r and the card clears the shell.
   const half = aoQuadForTank(4)[1][0];
-  assert.ok(near(half, 5.4) && half > 4);
+  assert.ok(near(half, 6) && half > 4);
   assert.deepEqual(aoQuadForTank(0), [[0, 0], [0, 0], [0, 0], [0, 0]]);
   assert.deepEqual(aoQuadForTank(-3), [[0, 0], [0, 0], [0, 0], [0, 0]]);
 });
 
 test('tankPartHeights: bands scale with h and stay ordered', () => {
   const parts = tankPartHeights(8);
-  assert.ok(near(parts.baseTop, 0.4), `baseTop ${parts.baseTop}`);
+  assert.ok(near(parts.baseTop, 0.6), `baseTop ${parts.baseTop}`);
   assert.ok(near(parts.shellTop, 7.52), `shellTop ${parts.shellTop}`);
   assert.ok(near(parts.roofY, 7.96), `roofY ${parts.roofY}`);
   assert.ok(parts.baseTop < parts.shellTop && parts.shellTop < parts.roofY && parts.roofY < 8);
   const tall = tankPartHeights(24);
-  assert.ok(near(tall.baseTop, 1.2) && near(tall.roofY, 23.88));
+  assert.ok(near(tall.baseTop, 1.8) && near(tall.roofY, 23.88));
   // Degenerate heights never produce NaN geometry.
   for (const h of [0, -5, NaN, undefined, '8']) {
     const z = tankPartHeights(h);
@@ -128,4 +132,9 @@ test('tank profile constants: 24 segments, rim proud, roof under the lip', () =>
   assert.ok(TANK_PARTS.baseShade < wallShade(0), 'base ring is darker than the shell foot');
   assert.ok(TANK_PARTS.roofShade < wallShade(1), 'roof is darker than the shell top');
   assert.ok(TANK_PARTS.shellTop > TANK_PARTS.baseBand);
+  // Grounding band: 0.075 h tall at 0.44x shell colour (was 0.05 h / 0.55x).
+  // A taller, darker foot is what reads as a seated tank at the 1.2 km close-up;
+  // it stays a band on the shell, never a separate ring mesh.
+  assert.equal(TANK_PARTS.baseBand, 0.075);
+  assert.equal(TANK_PARTS.baseShade, 0.44);
 });
