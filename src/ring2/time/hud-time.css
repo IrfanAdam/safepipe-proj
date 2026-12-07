@@ -1,0 +1,130 @@
+/* src/ring2/time/hud-time.css — 30-day history bar (Phase 03 UI lane).
+ * Token-only (--ops-* / --sp-*). Top-centre, under the compass, so it never
+ * covers the sector block (top-left), the view/overlay column (top-right),
+ * the scale bar (bottom-centre) or the mix slider (bottom-right).
+ */
+
+.ops-hud__time {
+  position: absolute;
+  top: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(620px, calc(100% - 32px));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--ops-pad-y) var(--ops-pad-x);
+  background: var(--ops-panel-deep);
+  border: 1px solid var(--ops-border);
+  color: var(--ops-ink);
+  font-family: var(--ops-font-mono);
+  font-size: var(--ops-fs-sm);
+  letter-spacing: 0.06em;
+  pointer-events: auto;
+  --cut: var(--ops-cut-lg);
+  clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
+}
+
+.ops-hud__time-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-spacing-sm);
+}
+
+.ops-hud__time-mode {
+  font-size: var(--ops-fs-sm);
+  letter-spacing: 0.16em;
+  padding: 1px 8px;
+  border: 1px solid var(--ops-border);
+  color: var(--ops-ink);
+  opacity: 0.9;
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+}
+
+.ops-hud__time-mode[data-mode="live"] {
+  border-color: var(--ops-amber-watch);
+  color: var(--ops-pale);
+}
+
+.ops-hud__time-date {
+  flex: 1 1 auto;
+  font-size: var(--ops-fs-md);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+}
+
+.ops-hud__time-live {
+  flex: 0 0 auto;
+  background: none;
+  border: 1px solid var(--ops-border);
+  color: var(--ops-ink);
+  font: inherit;
+  font-size: var(--ops-fs-sm);
+  letter-spacing: 0.12em;
+  padding: 3px 10px;
+  cursor: pointer;
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+}
+
+.ops-hud__time-live:hover {
+  border-color: var(--ops-border-strong);
+}
+
+.ops-hud__time-live--active {
+  border-color: var(--ops-amber-watch);
+  color: var(--ops-pale);
+  background: var(--ops-amber-glow);
+}
+
+.ops-hud__time-slider {
+  width: 100%;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--ops-amber-watch);
+  cursor: pointer;
+}
+
+.ops-hud__time-rows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--sp-spacing-md);
+  font-size: var(--ops-fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.ops-hud__time-row {
+  white-space: nowrap;
+  opacity: 0.85;
+}
+
+.ops-hud__time-row[data-testid="time-quake"] {
+  color: var(--ops-pale);
+  opacity: 1;
+}
+
+.ops-hud__time-asset {
+  font-size: var(--ops-fs-sm);
+  letter-spacing: 0.06em;
+  color: var(--ops-pale);
+  border-top: 1px solid var(--ops-border);
+  padding-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.ops-hud__time-asset[hidden] {
+  display: none;
+}
+
+/* Rain tint: a scene-wide wash, never a UI surface. Sits under --ops-z-hud
+ * (10) so the HUD stays legible; pointer-events none so it can never eat a
+ * pick. Opacity is set inline from the live rain reading (0 at dry). */
+.ops-hud__rain {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  pointer-events: none;
+  background: var(--sp-sky);
+  opacity: 0;
+  transition: opacity 400ms linear;
+}

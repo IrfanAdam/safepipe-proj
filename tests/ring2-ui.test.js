@@ -1,4 +1,4 @@
-// tests/ring2-ui.test.js — Phase 02 asset-panel formatters + filter.
+// tests/ring2-ui.test.js — Phase 02 panel / Phase 03 time-bar formatters.
 // Pure only: no DOM, no three, no network. The two UI modules import their
 // stylesheets beside the logic, so the shared css-stub loader (same pattern as
 // tests/ring2-hud-attrib.test.js) maps `.css` to an empty ES module.
@@ -10,12 +10,14 @@ import { readFileSync } from 'node:fs';
 register('./css-stub-loader.mjs', import.meta.url);
 
 let panel;
+let hudTime;
 let registry;
 let sampleBuilding;
 let sampleCatalog;
 
 before(async () => {
   panel = await import('../src/ring2/assets/panel.js');
+  hudTime = await import('../src/ring2/time/hud-time.js');
   const { buildRegistry } = await import('../src/ring2/assets/registry.js');
   const payload = JSON.parse(readFileSync(new URL('../public/data/sangachal-assets.json', import.meta.url), 'utf8'));
   registry = buildRegistry(payload.records);
@@ -87,4 +89,81 @@ test('filterAssets: an array registry works too (contract allows a bare list)', 
   const hits = panel.filterAssets(registry.list, 'crude tank');
   assert.ok(hits.length > 0);
   assert.ok(hits.length <= 8);
+});
+
+// ---------------------------------------------------------------- Phase 03
+
+const STATE = Object.freeze({
+  t: '2026-11-22T06:00:00.000Z',
+  weather: { tempC: 12.4, rainMm: 0, windMs: 4.2, windDeg: 315 },
+  infra: [
+    { status: 'nominal' }, { status: 'nominal' },
+    { status: 'watch' }, { status: 'degraded' },
+  ],
+  workOrders: [
+    { status: 'open' }, { status: 'in_progress' }, { status: 'in_progress' }, { status: 'done' },
+  ],
+  quakes: [],
+});
+
+test('formatTimeState: date + mode + weather + wind labels', () => {
+  const f = hudTime.formatTimeState(STATE, { live: false, catalog: 1 });
+  assert.equal(f.dateLabel, '2026-11-22 06:00 UTC');
+  assert.equal(f.modeLabel, 'HISTORY');
+  assert.equal(f.weatherLabel, '12.4°C · rain 0.0 mm');
+  assert.equal(f.windLabel, '4.2 m/s NW');
+  assert.equal(hudTime.formatTimeState(STATE, { live: true, catalog: 1 }).modeLabel, 'LIVE');
+});
+
+test('formatTimeState: infra and work-order counts follow the state', () => {
+  const f = hudTime.formatTimeState(STATE, { live: false, catalog: 1 });
+  assert.equal(f.infraLabel, 'infra nom 2 · watch 1 · deg 1');
+  assert.equal(f.woLabel, 'WO open 1 · wip 2 · done 1');
+});
+
+test('formatTimeState: quake line reports the catalogue and the gate verdict', () => {
+  const below = hudTime.formatTimeState(STATE, { live: false, catalog: 1 });
+  assert.equal(below.quakeLabel, 'catalog 1 · below gate');
+
+  const pulse = hudTime.formatTimeState(
+    { ...STATE, quakes: [{ mag: 4.6, pulse: true }] },
+    { live: false, catalog: 1 },
+  );
+  assert.equal(pulse.quakeLabel, 'M4.6 PULSE');
+
+  // Empty state + no catalogue = the feed is missing: say so, invent nothing.
+  const offline = hudTime.formatTimeState({ ...STATE, quakes: [] }, { live: false, catalog: null });
+  assert.equal(offline.quakeLabel, 'catalog — · feed offline');
+  const noWeather = hudTime.formatTimeState({ ...STATE, weather: null }, {});
+  assert.equal(noWeather.weatherLabel, 'weather —');
+});
+
+test('formatTimeState: missing feeds print em dashes, never fabricated values', () => {
+  const f = hudTime.formatTimeState({ t: 'not-a-date', infra: [], workOrders: [], weather: null, quakes: [] }, {});
+  assert.equal(f.dateLabel, '—');
+  assert.equal(f.weatherLabel, 'weather —');
+  assert.equal(f.windLabel, 'wind —');
+  assert.equal(f.infraLabel, 'infra —');
+  assert.equal(f.woLabel, 'WO —');
+  assert.equal(hudTime.formatTimeState(null, {}).modeLabel, 'HISTORY');
+});
+
+test('compassPoint: eight sectors, clamped and wraparound', () => {
+  assert.equal(hudTime.compassPoint(0), 'N');
+  assert.equal(hudTime.compassPoint(45), 'NE');
+  assert.equal(hudTime.compassPoint(90), 'E');
+  assert.equal(hudTime.compassPoint(315), 'NW');
+  assert.equal(hudTime.compassPoint(359), 'N');
+  assert.equal(hudTime.compassPoint(-45), 'NW');
+  assert.equal(hudTime.compassPoint(NaN), '—');
+});
+
+test('rainOpacity: dry is 0, heavy clamps at the 0.22 cap', () => {
+  assert.equal(hudTime.rainOpacity(0), 0);
+  assert.equal(hudTime.rainOpacity(-1), 0);
+  assert.equal(hudTime.rainOpacity(NaN), 0);
+  assert.equal(hudTime.rainOpacity(8), 0.22);
+  assert.equal(hudTime.rainOpacity(50), 0.22);
+  const mid = hudTime.rainOpacity(4);
+  assert.ok(mid > 0 && mid < 0.22);
 });

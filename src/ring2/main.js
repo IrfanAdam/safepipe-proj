@@ -31,6 +31,11 @@ import { buildRingHud } from './hud.js';
 import { loadRegistry } from './assets/registry.js';
 import { createAssetPicker } from './assets/pick.js';
 import { mountAssetPanel } from './assets/panel.js';
+import { createTimeFeed } from './time/feed.js';
+import { mountTimeBar } from './time/hud-time.js';
+import { WORK_ORDERS } from './time/work-orders.js';
+import { loadFixture as loadWeatherFixture } from './feeds/weather.js';
+import { loadFixture as loadSeismicFixture } from './feeds/seismic.js';
 import { scaleForLevel } from './hud-furniture.js';
 import { parseSectorQuery, resolveSector, TWIN_CLOSE_MSG, TWIN_READY_MSG, TWIN_FULLSCREEN_MSG, frameTarget, frameRange, clampHandoffRange, holdPolarForFrame, easeInOutCubic, easeInOutSmoother, buildTwinCloseMessage, buildTwinReadyMessage, buildTwinPaintedMessage, firstPaintDue, isTwinCloseMessage, isTwinFullscreenMessage, reversePlanForPhase, twinHoldPoseMatch, twinHoldPoseError, precacheStatus, toneGradeForMix, HANDOFF_PREWARM_MIN_FRAMES, READY_SETTLE_FRAMES, HANDOFF_HOLD_MS, HANDOFF_SWOOP_MS, HANDOFF_PUSH_MS, HANDOFF_REVERSE_MS, HANDOFF_START_MIX, HANDOFF_END_MIX, handoffRangeForFrame, HANDOFF_ISO_POLAR_DEG, isAtMaxZoom, scrubProgressForWheel, scrubProgressForWalk, scrubEntryForDelta, poseForScrubProgress, TWIN_SCRUB_PINCH_ENTER_PX, scrubTotalMs, buildForwardLegs, fwdProgressForStagedS, forwardRingPForProgress, poseAtIsoPolar, isTwinStagedMessage, isTwinRetargetMessage, parseTwinRetargetFrame, fwdStagedOwnsIntro, fwdAutoplayHeld, TWIN_FWD_REVEAL_START_PX, terminalPoseForAnchor, handoffRefitDue, poseAtAnchor, twinContentPass, frameAnchorOnSite, twinContentVerdict, TWIN_CONTENT_MIN_MIX, stagedReleaseAnchors, poseAtRangePure } from './sector.js';
 import { isSizedWH, waitForSized } from './sizeGate.js';
@@ -224,16 +229,21 @@ let waitingViewport = false;
 // tick can't fire against a newer instance.
 let adoptSeq = 0;
 
-/* ---- Phase 02 live UI (lane-ui) -----------------------------------------
- * Asset registry + picker + panel. Every init step is guarded: a failed
- * registry fetch leaves the panel hidden and only console.warns — boot, the
+/* ---- Phase 02/03 live UI (lane-ui) --------------------------------------
+ * Asset registry + picker + panel, and the 30-day time feed + bar. Every
+ * init step is guarded: a missing fixture or a failed registry fetch leaves
+ * the UI hidden/empty (honest labels) and only console.warns — boot, the
  * twin and the map never depend on any of it. Module scope so the
  * window.__ring2 getters below can hand the async results to probes.
- * [plan:2026-10-13_233337-ops3d-twin-work.md#phase-02] */
+ * [plan:2026-10-13_233337-ops3d-twin-work.md#phase-02|#phase-03] */
 let assetRegistry = null;
 let assetPicker = null;
 let assetPanel = null;
 let assetHighlight = null;
+let timeFeed = null;
+let timeBar = null;
+let lastTimeState = null;
+let lastTimeLive = true;
 let registryPromise = null;
 let assetPointerDown = null;
 let assetTargetListeners = null;
@@ -337,6 +347,7 @@ function selectAsset(key) {
     if (!record) return null;
     assetPanel?.show?.(record);
     setAssetHighlight(record);
+    timeBar?.selectAsset?.(record);
     return {
       key: record.key,
       title: record.name,
@@ -368,10 +379,31 @@ function pickAt(clientX, clientY) {
     }
     assetPanel?.show?.(hit.record);
     setAssetHighlight(hit.record);
+    timeBar?.selectAsset?.(hit.record);
     return { key: hit.key, title: hit.record?.name ?? null, distance: hit.distance };
   } catch {
     return null;
   }
+}
+
+/** Scrubbed history instant (live clock off until LIVE is re-armed). */
+function setTime(day) {
+  try {
+    if (!timeFeed) return null;
+    const n = Number(day);
+    const d = Number.isFinite(n) ? Math.max(0, Math.min(timeFeed.historyDays ?? 30, n)) : 0;
+    const state = timeFeed.at(d);
+    lastTimeState = state;
+    lastTimeLive = false;
+    timeBar?.render?.(state, { live: false });
+    return state;
+  } catch {
+    return null;
+  }
+}
+
+function getTimeState() {
+  return lastTimeState;
 }
 
 /** Pointer picking: primary-button click under 6 px (a drag is an orbit). */
@@ -397,9 +429,9 @@ function wireAssetPointer() {
 }
 
 /**
- * Async Phase 02 UI boot. Runs after the twin/HUD exist and after
- * window.__ring2 is published; every await is wrapped so a failed registry
- * only console.warns (panel hidden), never a page error.
+ * Async Phase 02/03 UI boot. Runs after the twin/HUD exist and after
+ * window.__ring2 is published; every await is wrapped so a failed registry or
+ * fixture only console.warns (panel hidden, labels "—"), never a page error.
  */
 async function initTwinUi() {
   const root = (el && el.querySelector('.ops-hud')) || el;
@@ -432,6 +464,44 @@ async function initTwinUi() {
     }
   }
 
+  // ---- Phase 03: 30-day feed + bar ---------------------------------------
+  let feed = null;
+  try {
+    const [weather, seismic] = await Promise.all([
+      loadWeatherFixture().catch(() => null),
+      loadSeismicFixture().catch(() => null),
+    ]);
+    feed = createTimeFeed({
+      assets: registry?.list ?? [],
+      weather,
+      quakes: seismic?.quakes ?? [],
+      workOrders: WORK_ORDERS,
+    });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.warn('[ring2] time feed unavailable — bar mounts empty:', err?.message ?? err);
+  }
+  if (!feed) {
+    // Honest empty feed: no assets, no weather, no quakes, no WOs -> labels "—".
+    try {
+      feed = createTimeFeed({ assets: [], weather: null, quakes: [], workOrders: [] });
+    } catch { feed = null; }
+  }
+  if (!feed) return;
+  timeFeed = feed;
+  try {
+    timeBar = mountTimeBar(root, {
+      feed,
+      registry,
+      onState: (state, meta) => {
+        lastTimeState = state;
+        lastTimeLive = !!meta?.live;
+      },
+    });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.warn('[ring2] time bar unavailable:', err?.message ?? err);
+  }
 }
 
 
@@ -2592,8 +2662,12 @@ async function boot() {
     get assets() { return assetRegistry; },
     get assetPicker() { return assetPicker; },
     get assetPanel() { return assetPanel; },
+    get time() { return timeFeed; },
+    get timeBar() { return timeBar; },
     selectAsset: (key) => selectAsset(key),
     pickAt: (clientX, clientY) => pickAt(clientX, clientY),
+    setTime: (day) => setTime(day),
+    getTimeState: () => getTimeState(),
     build: BUILD_ID,
     zoomFlip: 'up-out',
     getPose: () => twin.getPose(),
@@ -3585,9 +3659,10 @@ async function boot() {
   setInterval(paintStatus, 500);
   paintStatus();
 
-  /* Phase 02 live UI (lane-ui): asset panel/picker. Fire-and-forget after
-   * __ring2 + loop exist; initTwinUi swallows every failure into a
-   * console.warn so boot can never break on a missing registry. */
+  /* Phase 02/03 live UI (lane-ui): asset panel/picker + 30-day time bar.
+   * Fire-and-forget after __ring2 + loop exist; initTwinUi swallows every
+   * failure into a console.warn so boot can never break on a missing
+   * registry/fixture. */
   initTwinUi().catch((err) => {
     // eslint-disable-next-line no-console
     console.warn('[ring2] twin UI init skipped:', err?.message ?? err);
