@@ -2,12 +2,14 @@
 //
 // The country map's `?ops=1` inspection view mounts four facility markers, the
 // sixteen WO anchors and three crew dots. Owner feedback killed the straight
-// WO-to-WO route lines personnel never walk, so this suite pins:
-//   - 4 facility + 16 WO + 3 crew markers still mount and place
+// WO-to-WO route lines personnel never walk, then reported the 16 WO diamonds
+// reading as false alert density. This suite pins:
+//   - 4 facility + 16 WO + 3 crew markers still mount
+//   - default painted pins are 4 facilities + 3 crews + 0 WOs (hidden)
+//   - selecting a WO paints exactly its one diamond at the real anchor
+//   - deselecting hides it again (never 16 default diamonds)
 //   - no canvas is ever created and no 2d context is ever requested
-//   - no element carries a trail canvas/toggle hook
-//   - crew dots sit exactly on a WO anchor of their own route (no in-between
-//     point that would imply a drawn diagonal)
+//   - crew dots sit exactly on a WO anchor of their own route
 //
 // [plan:2026-10-13_233337-ops3d-twin-work.md#phase-05]
 import { test } from 'node:test';
@@ -71,8 +73,20 @@ test('map ops layer: no route canvas, crew dots stay on their WO stations', asyn
 
   const stats = layer.stats();
   assert.equal(stats.facilities, 4, 'four facility markers');
-  assert.equal(stats.workOrders, 16, 'sixteen WO markers');
+  assert.equal(stats.workOrders, 16, 'sixteen WO markers mounted');
   assert.equal(stats.crews, 3, 'three crew dots');
+  assert.equal(stats.visibleFacilities, 4, 'four visible asset nodes by default');
+  assert.equal(stats.visibleWorkOrders, 0, 'zero WO diamonds by default');
+  assert.equal(stats.visibleCrews, 3, 'three visible crew dots by default');
+
+  // Regression for the owner complaint: the 16 scheduling records must be
+  // mounted but not painted. This fails if any WO diamond is visible by default.
+  const woEls = findAll(map.container, byTestId('ops-map-wo-marker'));
+  assert.equal(woEls.length, 16, 'all 16 WO elements remain mounted');
+  assert.equal(woEls.filter((n) => n.hidden !== true).length, 0,
+    'no WO diamond is painted before selection');
+  assert.ok(woEls.every((n) => n.style.pointerEvents === 'none'),
+    'hidden WO diamonds take no pointer hits');
 
   // No trail canvas, no 2d context: the removed path can never paint a pixel.
   const canvases = findAll(map.container, (n) => n.tagName === 'CANVAS');
@@ -115,6 +129,40 @@ test('map ops layer: no route canvas, crew dots stay on their WO stations', asyn
   // Removing the trail path also removed its toggle wiring.
   assert.equal(layer.setTrails, undefined, 'layer exposes no setTrails');
   assert.equal(layer.trails, undefined, 'layer exposes no trails state');
+
+  layer.dispose();
+});
+
+test('map ops layer: only the selected WO diamond paints, at its real anchor', async () => {
+  const { createMapOpsLayer } = await import('../src/map/ops-markers.js');
+  const { WORK_ORDERS } = await import('../src/ring2/time/work-orders.js');
+  const map = fakeMap();
+  const layer = createMapOpsLayer({ map, registry, container: map.container });
+  layer.update();
+
+  const wo = WORK_ORDERS.find((w) => w.id === 'wo-03-010') ?? WORK_ORDERS[0];
+  const record = registry.byKey.get(wo.assetKey);
+  layer.select({ asset: wo.assetKey, wo: wo.id });
+
+  const woEls = findAll(map.container, byTestId('ops-map-wo-marker'));
+  const shown = woEls.filter((n) => n.hidden !== true);
+  assert.equal(shown.length, 1, 'selecting a WO shows exactly one diamond');
+  assert.equal(shown[0].dataset.wo, wo.id, 'the shown diamond is the selected WO');
+  assert.equal(shown[0].dataset.selected, 'true');
+  assert.equal(shown[0].style.pointerEvents, 'auto', 'the selected diamond is hittable');
+
+  const expected = map.project([record.lon, record.lat]);
+  const placed = /translate3d\((-?[\d.]+)px,\s*(-?[\d.]+)px/.exec(String(shown[0].style.transform));
+  assert.ok(placed, 'selected diamond is positioned');
+  assert.ok(Math.abs(Number(placed[1]) - expected.x) < 0.5 &&
+    Math.abs(Number(placed[2]) - expected.y) < 0.5,
+  'selected diamond sits on the real registry anchor');
+  assert.equal(layer.stats().visibleWorkOrders, 1);
+
+  layer.select({ asset: null, wo: null });
+  assert.equal(findAll(map.container, byTestId('ops-map-wo-marker'))
+    .filter((n) => n.hidden !== true).length, 0, 'deselect hides the diamond again');
+  assert.equal(layer.stats().visibleWorkOrders, 0);
 
   layer.dispose();
 });

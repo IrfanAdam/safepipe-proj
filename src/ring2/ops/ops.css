@@ -48,14 +48,17 @@
   transition: opacity 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
-.ops-mark--facility:hover,
-.ops-mark--facility[data-selected="true"] {
-  border-color: var(--ops-amber);
-  box-shadow: 0 0 0 2px var(--ops-amber-glow);
+.ops-mark--facility:hover {
+  /* Neutral asset node: hover may lift the edge, never an amber alert halo. */
+  border-color: var(--ops-pale);
+  box-shadow: 0 0 0 1px var(--ops-edge);
   z-index: 3;
 }
 
 .ops-mark--facility[data-selected="true"] {
+  border-color: var(--ops-amber);
+  box-shadow: 0 0 0 2px var(--ops-amber-glow);
+  z-index: 3;
   background-color: var(--ops-amber-glow);
 }
 
@@ -88,7 +91,7 @@
   opacity: 1;
 }
 
-/* work-order diamonds: schedule state owns the hue */
+/* work-order diamonds: hidden unless the work order is selected */
 .ops-mark--wo {
   width: 13px;
   height: 13px;
@@ -97,6 +100,7 @@
   background: var(--ops-panel-deep);
   border-color: var(--ops-edge);
 }
+.ops-mark[hidden] { display: none; }
 .ops-mark--wo .ops-mark__glyph { font-size: 0; }
 .ops-mark--wo::before {
   content: '';
@@ -484,9 +488,14 @@ body.twin-open .ops-map-layer {
   cursor: pointer;
   pointer-events: auto;
   /* Satellite-backed contrast: a dark casing keeps the hatch edge readable
-   * over bright sand and water, where the thin border alone disappeared. */
+   * over bright sand and water, where the thin border alone disappeared.
+   * Neutral by default — amber is reserved for the selected node. */
   box-shadow: 0 0 0 1px var(--ops-panel-deep);
 }
+
+/* A hidden WO diamond must not paint or take hits. `.ops-map-mark` sets
+ * display:grid, which would otherwise beat the UA [hidden] rule. */
+.ops-map-mark[hidden] { display: none; pointer-events: none; }
 
 .ops-map-mark[data-selected="true"] {
   border-color: var(--ops-amber);
@@ -531,7 +540,7 @@ body.twin-open .ops-map-layer {
   transform: translate(-50%, -50%);
   border-radius: 50%;
   background: var(--ops-pale);
-  box-shadow: 0 0 0 1.5px var(--ops-panel-deep), 0 0 0 2.5px var(--ops-amber-glow);
+  box-shadow: 0 0 0 1.5px var(--ops-panel-deep), 0 0 0 2.5px var(--ops-edge-dim);
 }
 .ops-map-crew[data-stale="true"] .ops-map-crew__dot {
   background: var(--ops-red-critical);

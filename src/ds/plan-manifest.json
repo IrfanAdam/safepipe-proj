@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T15:47:49.252Z",
+  "generated": "2026-12-07T16:00:00.800Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -21,6 +21,15 @@
     "2026-12-07_134600-changelog-ds-parity.md"
   ],
   "commits": [
+    {
+      "sha": "30cba2f",
+      "full": "30cba2f37b8d4a156644277d709091f9ea1add3a",
+      "date": "2026-12-07",
+      "time": "21:18",
+      "subject": "chore(ds): sync plan manifest [plan:2026-10-13_233337-ops3d-twin-work.md#phase-05]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-05"
+    },
     {
       "sha": "fd21f74",
       "full": "fd21f74ed6f148feb15c361d961e9d522072f169",
@@ -7737,7 +7746,12 @@
   ],
   "wip": [
     "package.json",
-    "public/version.json",
-    "tests/deploy-stamp.test.js"
+    "scripts/ops-p5-capture.mjs",
+    "src/map/ops-markers.js",
+    "src/ring2/ops/ops.css",
+    "src/ring2/ops/twin-layer.js",
+    "tests/deploy-stamp.test.js",
+    "tests/map-ops-markers.test.js",
+    "tests/ring2-ops.test.js"
   ]
 }

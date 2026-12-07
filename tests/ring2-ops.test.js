@@ -5,6 +5,7 @@
 //   - twin URL carries the selected asset/WO and parses back
 //   - FOCUS projects the anchor < 5 px at NEAR for every facility class
 //   - all 16 WO fixtures resolve and each crew route covers its stations
+//   - WO diamonds are painted only for the selected WO (0 by default)
 //   - selection state survives a storage round-trip
 //   - crews hold a station, keep a compass heading and age their pings
 //   - no route/trail geometry exists anywhere: no canvas, no 2d context calls,
@@ -542,6 +543,47 @@ test('stale crew-c paints data-stale + a STALE row, and keeps its position', asy
   assert.equal(rows.filter((n) => n.dataset.stale === 'true').length, 1, 'only crew-c is stale');
 
   panel.dispose();
+  layer.dispose();
+});
+
+test('twin ops layer: only the selected WO diamond paints', async () => {
+  const { createTwinOpsLayer } = await import('../src/ring2/ops/twin-layer.js');
+  const { container, camera } = twinLayerHarness();
+  const layer = createTwinOpsLayer({ container, camera, registry });
+  layer.update();
+
+  const stats = layer.stats();
+  assert.equal(stats.workOrders, 16, 'all 16 WO fixtures stay mounted');
+  assert.equal(stats.visibleWorkOrders, 0, 'zero WO diamonds by default');
+  assert.equal(stats.visibleFacilities, 4, 'four facility nodes visible');
+  assert.equal(stats.visibleCrews, 3, 'three crew dots visible');
+
+  const woMarkers = fakeFindAll(container, (n) => n.className === 'ops-mark ops-mark--wo');
+  assert.equal(woMarkers.length, 16);
+  assert.equal(woMarkers.filter((n) => !n.hidden).length, 0,
+    'regression: 16 default WO diamonds must not paint');
+  assert.ok(woMarkers.every((n) => n.style.pointerEvents === 'none'),
+    'hidden WO diamonds take no pointer hits');
+
+  const wo = workOrderById('wo-03-010');
+  const record = registry.byKey.get(wo.assetKey);
+  layer.setSelected(record.key, wo.id);
+  const shown = woMarkers.filter((n) => !n.hidden);
+  assert.equal(shown.length, 1, 'selecting a WO shows exactly one diamond');
+  assert.equal(shown[0].dataset.wo, wo.id);
+  assert.equal(shown[0].style.pointerEvents, 'auto', 'selected diamond is hittable');
+  assert.match(String(shown[0].style.transform), /^translate3d\(/, 'selected diamond is placed');
+  assert.equal(layer.stats().visibleWorkOrders, 1);
+
+  layer.setSelected(record.key, null);
+  assert.equal(woMarkers.filter((n) => !n.hidden).length, 0, 'deselect hides the diamond');
+  assert.equal(layer.stats().visibleWorkOrders, 0);
+
+  // Facility nodes + crew dots survive the WO show/hide cycle.
+  assert.equal(fakeFindAll(container, (n) =>
+    n.className.includes('ops-mark--facility') && !n.hidden).length, 4);
+  assert.equal(fakeFindAll(container, (n) => n.className === 'ops-crew' && !n.hidden).length, 3);
+
   layer.dispose();
 });
 

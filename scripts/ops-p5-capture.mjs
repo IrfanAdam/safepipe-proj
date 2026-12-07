@@ -50,15 +50,22 @@ await page.waitForFunction(() => !!window.__ring2?.opsLayer, { timeout: 30000 })
 await page.waitForTimeout(5000);
 await page.screenshot({ path: join(OUT, 'p5-twin-overview.png') });
 
-report.twin.counts = await page.evaluate(() => ({
-  facilities: document.querySelectorAll('[data-testid="ops-marker"]').length,
-  workOrders: document.querySelectorAll('[data-testid="ops-wo-marker"]').length,
-  crews: document.querySelectorAll('[data-testid="ops-crew-marker"]').length,
-  woRows: document.querySelectorAll('[data-testid="ops-wo-row"]').length,
-  crewRows: document.querySelectorAll('[data-testid="ops-crew-row"]').length,
-  restored: window.__ring2.ops.state(),
-  panelKey: document.querySelector('[data-testid="asset-panel"]')?.dataset.key,
-}));
+report.twin.counts = await page.evaluate(() => {
+  const painted = (sel) => [...document.querySelectorAll(sel)]
+    .filter((n) => n.hidden !== true && getComputedStyle(n).display !== 'none').length;
+  return {
+    facilities: document.querySelectorAll('[data-testid="ops-marker"]').length,
+    workOrders: document.querySelectorAll('[data-testid="ops-wo-marker"]').length,
+    crews: document.querySelectorAll('[data-testid="ops-crew-marker"]').length,
+    visibleFacilities: painted('[data-testid="ops-marker"]'),
+    visibleWorkOrders: painted('[data-testid="ops-wo-marker"]'),
+    visibleCrews: painted('[data-testid="ops-crew-marker"]'),
+    woRows: document.querySelectorAll('[data-testid="ops-wo-row"]').length,
+    crewRows: document.querySelectorAll('[data-testid="ops-crew-row"]').length,
+    restored: window.__ring2.ops.state(),
+    panelKey: document.querySelector('[data-testid="asset-panel"]')?.dataset.key,
+  };
+});
 report.twin.markers = await page.evaluate(() => window.__ring2.ops.markers());
 
 // FOCUS via the panel action, then measure the anchor against screen centre.
@@ -110,6 +117,8 @@ report.twin.woRow = await page.evaluate(async () => {
     highlight: !!r.twin?.scene?.getObjectByName('asset-highlight'),
     ring: !!r.twin?.scene?.getObjectByName('asset-ring'),
     stored: sessionStorage.getItem('safepipe.ops.selection.v1'),
+    visibleWorkOrders: [...document.querySelectorAll('[data-testid="ops-wo-marker"]')]
+      .filter((n) => n.hidden !== true).length,
   };
 });
 
@@ -156,6 +165,8 @@ report.map.initial = await page.evaluate(() => {
     markers: document.querySelectorAll('[data-testid="ops-map-marker"]').length,
     wo: document.querySelectorAll('[data-testid="ops-map-wo-marker"]').length,
     crews: document.querySelectorAll('[data-testid="ops-map-crew-marker"]').length,
+    visibleWo: [...document.querySelectorAll('[data-testid="ops-map-wo-marker"]')]
+      .filter((n) => n.hidden !== true).length,
     readoutHidden: document.querySelector('[data-testid="ops-map-readout"]')?.hidden,
   };
 });
@@ -191,7 +202,8 @@ report.map.site = await page.evaluate(() => {
     visibleWo: visible('[data-testid="ops-map-wo-marker"]'),
     visibleCrews: visible('[data-testid="ops-map-crew-marker"]'),
     markersInsideSiteSpan: (() => {
-      const pts = [...document.querySelectorAll('[data-testid="ops-map-marker"], [data-testid="ops-map-wo-marker"]')];
+      const pts = [...document.querySelectorAll('[data-testid="ops-map-marker"], [data-testid="ops-map-wo-marker"]')]
+        .filter((n) => n.hidden !== true);
       const xs = pts.map((n) => n.getBoundingClientRect().x);
       return { minX: +Math.min(...xs).toFixed(0), maxX: +Math.max(...xs).toFixed(0) };
     })(),
@@ -210,9 +222,16 @@ report.map.facilityClick = await page.evaluate(() => ({
 }));
 await page.screenshot({ path: join(OUT, 'p5-map-readout.png') });
 
-// WO marker -> OPEN TWIN -> the iframe must select the same asset+WO.
-await page.evaluate(() => document.querySelector('[data-testid="ops-map-wo-marker"][data-wo="wo-03-010"]').click());
+// WO marker -> OPEN TWIN -> the iframe must select the same asset+WO. WO
+// diamonds are hidden until selected, so drive the layer's selection API (the
+// same path a restored/list selection uses) rather than clicking a hidden node.
+await page.evaluate(() => window.__mapProbe.opsLayer.select({ asset: 'osm:tank:551996655', wo: 'wo-03-010' }));
 await page.waitForTimeout(300);
+report.map.woSelected = await page.evaluate(() => ({
+  visibleWo: [...document.querySelectorAll('[data-testid="ops-map-wo-marker"]')]
+    .filter((n) => n.hidden !== true).map((n) => n.dataset.wo),
+  state: window.__mapProbe.opsState?.(),
+}));
 await page.evaluate(() => document.querySelector('[data-testid="ops-map-open-twin"]').click());
 // The map prewarms a shell and then navigates the frame; the boot is heavy
 // (terrain + registry + time feed), so give the final document time to settle

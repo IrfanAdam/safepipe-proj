@@ -149,6 +149,11 @@ export function createMapOpsLayer({
       btn.dataset.wo = anchor.id;
       btn.dataset.asset = anchor.wo.assetKey;
       btn.title = woLabel(anchor.wo);
+      // WO diamonds are scheduling records, not physical hotspots: they are
+      // mounted (readout/list still resolve them) but never painted until the
+      // work order is selected. `hidden` + display:none is the paint guard.
+      btn.hidden = true;
+      btn.style.pointerEvents = 'none';
       btn.addEventListener('click', (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -236,8 +241,16 @@ export function createMapOpsLayer({
     for (const [id, anchor] of woAnchors) {
       const node = woEls.get(id);
       if (!node) continue;
+      const isSelected = selected.wo === id;
       node.dataset.status = woStatusAtDay(anchor.wo, 30);
-      node.dataset.selected = selected.wo === id ? 'true' : 'false';
+      node.dataset.selected = isSelected ? 'true' : 'false';
+      node.hidden = !isSelected;
+      if (!isSelected) {
+        node.style.pointerEvents = 'none';
+        continue;
+      }
+      // The selected diamond gets the real anchor every repaint; nothing else
+      // is placed, so 16 scheduling records cannot read as 16 alerts.
       place(node, anchor.lat, anchor.lon);
     }
     refreshCrews();
@@ -281,8 +294,7 @@ export function createMapOpsLayer({
   function select(next, detail = {}) {
     selected = { asset: next?.asset ?? null, wo: next?.wo ?? null };
     writeOpsState(selected);
-    for (const [key, node] of facilityEls) node.dataset.selected = key === selected.asset ? 'true' : 'false';
-    for (const [id, node] of woEls) node.dataset.selected = id === selected.wo ? 'true' : 'false';
+    update();
     current = {
       asset: selected.asset,
       wo: selected.wo,
@@ -350,10 +362,14 @@ export function createMapOpsLayer({
   if (focusSite) focusSiteView();
 
   function stats() {
+    const visible = (nodes) => [...nodes.values()].filter((node) => !node.hidden).length;
     return {
       facilities: facilityEls.size,
       workOrders: woEls.size,
       crews: crewEls.size,
+      visibleFacilities: visible(facilityEls),
+      visibleWorkOrders: visible(woEls),
+      visibleCrews: visible(crewEls),
       selected: { ...selected },
       readout: !readout.hidden,
       siteCamera: siteCamera ? { ...siteCamera, center: { ...siteCamera.center } } : null,

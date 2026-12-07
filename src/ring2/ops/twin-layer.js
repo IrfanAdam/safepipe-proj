@@ -117,6 +117,10 @@ export function createTwinOpsLayer({
     btn.title = `${woLabel(wo.wo)} · ${wo.record.name}`;
     btn.setAttribute('aria-label', `Work order ${wo.id}: ${wo.wo.title}`);
     btn.appendChild(el('span', 'ops-mark__glyph', 'WO'));
+    // A WO diamond is a scheduling record, not a physical hotspot. Keep it
+    // mounted for the row/list wiring but do not paint it until selected.
+    btn.hidden = true;
+    btn.style.pointerEvents = 'none';
     btn.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -234,9 +238,22 @@ export function createTwinOpsLayer({
       const anchor = anchors.get(id);
       if (!anchor) continue;
       const status = woStatusAtDay(anchor.wo, day);
+      const isSelected = selectedWo === id;
       node.dataset.status = status;
-      node.dataset.selected = selectedWo === id ? 'true' : 'false';
+      node.dataset.selected = isSelected ? 'true' : 'false';
+      if (!isSelected) {
+        // Not a hotspot: no diamond, no hit area. The element stays mounted so
+        // selection/list state keeps resolving the fixture.
+        node.hidden = true;
+        node.style.pointerEvents = 'none';
+        continue;
+      }
+      // A marker coming back from hidden must bypass place()'s position cache,
+      // or it would keep the pointer-events:none it was hidden with.
+      if (node.hidden) lastPos.delete(`w:${id}`);
+      node.hidden = false;
       place(node, anchor.x, yAt(anchor.x, anchor.z) + 6.5, anchor.z, `w:${id}`);
+      node.style.pointerEvents = node.style.opacity === '0' ? 'none' : 'auto';
     }
   }
 
@@ -286,6 +303,9 @@ export function createTwinOpsLayer({
     for (const [id, node] of crewEls) {
       node.btn.dataset.selected = selectedWo && crewRouteHas(id, selectedWo) ? 'true' : 'false';
     }
+    // Show/hide the single selected WO immediately; every other diamond stays
+    // unpainted. A deselect hides the previously shown marker too.
+    updateWorkOrders();
   }
 
   /** Highlight one crew (clicked from the crew list or its marker). */
@@ -333,10 +353,14 @@ export function createTwinOpsLayer({
   }
 
   function stats() {
+    const visibleWo = [...woMarkerEls.values()].filter((node) => !node.hidden).length;
     return {
       facilities: facilities.length,
       workOrders: woMarkerEls.size,
       crews: crewEls.size,
+      visibleFacilities: facilities.length,
+      visibleWorkOrders: visibleWo,
+      visibleCrews: crewEls.size,
       selectedAsset,
       selectedWo,
       day,
