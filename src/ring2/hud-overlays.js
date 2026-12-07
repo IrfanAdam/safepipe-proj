@@ -8,11 +8,11 @@
  * REAL vs UI-only (no twin backend exists in Ring-2 yet):
  * - REAL: fullscreen (requestFullscreen/exitFullscreen + label swap),
  *   VIEW buttons (click → onLevel(name) + active class), popover
- *   open/close + Esc + O/F/M keymap.
+ *   open/close + Esc + O/F/M keymap, SOUND (click/M → onMute(next), label
+ *   mirrors the returned engine state — Phase 05 Task 30).
  * - UI-only: OVERLAY cycle (OFF→WEATHER→TECTONIC→FORECAST label state
- *   only — no twin scene to drive until twin wiring lands), SOUND
- *   ON/OFF (no audio bus yet), cam sliders/toggles (readouts only —
- *   no camera to push params to).
+ *   only — no twin scene to drive until twin wiring lands), cam
+ *   sliders/toggles (readouts only — no camera to push params to).
  *
  * Same ops-hud__* class names + aria labels as src/ops3d/hud.js so the
  * token-only hud.css (+ design-system/ops-tokens.css) styles this lane
@@ -82,10 +82,13 @@ const fstopFmt = (v) => `ƒ/${FSTOPS[Math.round(v)] ?? v}`;
  * equivalent — no raw px. */
 const LEGEND_BTN_OFFSET = 'calc(var(--ops-inset) + var(--ops-cut-lg) + var(--ops-cut-sm))';
 
-/* buildOverlays(root, { container, onLevel }) → { els, closePopovers, dispose }.
+/* buildOverlays(root, { container, onLevel, onMute, getMuted }) → { els, closePopovers, dispose }.
  * root: the .ops-hud container (or any element) to append into.
  * container: fullscreen target (defaults to root's parent); may be null
  *   (fullscreen guarded). onLevel: VIEW button callback (default noop).
+ * onMute: called with the next mute state, returns the state the audio bus
+ *   actually applied (falls back to the requested state). getMuted: initial
+ *   truth so the label reports the engine, never a stale local guess.
  * els: named nodes for later wiring lanes to adopt. */
 export function buildOverlays(root, opts = {}) {
   if (!root) throw new Error('buildOverlays: root requires a DOM element');
@@ -171,9 +174,10 @@ export function buildOverlays(root, opts = {}) {
   });
   viewBox.appendChild(levelRow);
 
-  // — ··· menu popover: OVERLAY cycle + SOUND rows. Both UI-only: no twin
-  // scene to drive and no audio bus yet — they carry label state only
-  // until the twin wiring lane lands (v1 calls onOverlay/onMute here).
+  // — ··· menu popover: OVERLAY cycle + SOUND. OVERLAY is label-only (no
+  // twin scene to drive yet); SOUND is live — Phase 05 Task 30 wires the
+  // click/M path to the audio bus and mirrors the state it returns, so the
+  // button can never claim ON while every voice is muted.
   const menu = el('div', 'ops-hud__menu ops-hud__menu--hidden');
   menu.setAttribute('role', 'menu');
   menu.setAttribute('aria-label', 'Display settings');
@@ -190,12 +194,17 @@ export function buildOverlays(root, opts = {}) {
   const muteBtn = el('button', 'ops-hud__mute-btn', 'SOUND · ON');
   muteBtn.type = 'button';
   muteBtn.setAttribute('aria-label', 'Toggle sound (M)');
-  muteBtn.setAttribute('aria-pressed', 'false');
-  let muted = false;
-  muteBtn.addEventListener('click', () => {
-    muted = !muted;
+  let muted = typeof opts.getMuted === 'function' ? !!opts.getMuted() : false;
+  const paintMute = () => {
     muteBtn.textContent = muted ? 'SOUND · OFF' : 'SOUND · ON';
     muteBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+  };
+  paintMute();
+  muteBtn.addEventListener('click', () => {
+    const next = !muted;
+    const applied = typeof opts.onMute === 'function' ? opts.onMute(next) : next;
+    muted = typeof applied === 'boolean' ? applied : next;
+    paintMute();
   });
   menu.appendChild(ovBtn);
   menu.appendChild(muteBtn);

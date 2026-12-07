@@ -47,6 +47,9 @@ import { mountTimeBar } from './time/hud-time.js';
 import { createSceneTimeLayer } from './time/scene-time.js';
 import { createLiveSource, LIVE_REFRESH_MS } from './time/live.js';
 import { WORK_ORDERS } from './time/work-orders.js';
+import { createSoundEngine } from './sound.js';
+import { createActionPipeline } from './ops/actions.js';
+import { mountActionsPanel } from './ops/actions-panel.js';
 import { loadFixture as loadWeatherFixture } from './feeds/weather.js';
 import { loadFixture as loadSeismicFixture } from './feeds/seismic.js';
 import { scaleForLevel } from './hud-furniture.js';
@@ -266,6 +269,15 @@ let liveSource = null;
 let registryPromise = null;
 let assetPointerDown = null;
 let assetTargetListeners = null;
+
+/* ---- Phase 05 Tasks 29/30 live surfaces ----------------------------------
+ * soundRef: the one audio bus (silent until a gesture arms it).
+ * opsPipeline / actionsPanel: the approval-gated action list + audit panel.
+ * Module scope so window.__ring2 can hand all three to probes.
+ * [plan:2026-10-13_233337-ops3d-twin-work.md#phase-05] */
+let soundRef = null;
+let opsPipeline = null;
+let actionsPanel = null;
 /* Set inside boot(): ends the boot handoff flight so a FOCUS pose is not
  * re-pinned to the ring hold on the next frame. */
 let cancelAssetFlight = null;
@@ -682,6 +694,32 @@ async function initTwinUi() {
       // eslint-disable-next-line no-console
       console.warn('[ring2] ops panel unavailable:', err?.message ?? err);
     }
+  }
+
+  // ---- Phase 05 Task 29: approval-gated actions + audit -------------------
+  try {
+    opsPipeline = createActionPipeline({ workOrders: WORK_ORDERS, registry });
+    actionsPanel = mountActionsPanel(root, {
+      pipeline: opsPipeline,
+      onEvent: ({ phase, ok }) => {
+        if (!soundRef) return;
+        if (!ok) {
+          soundRef.play('pulse'); // refused gate: low thump, never a success chime
+          soundRef.tactile(24);
+        } else if (phase === 'execute') {
+          soundRef.play('chime');
+          soundRef.tactile(18);
+        } else if (phase === 'approve') {
+          soundRef.play('confirm');
+          soundRef.tactile();
+        } else {
+          soundRef.play('pulse');
+        }
+      },
+    });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.warn('[ring2] action pipeline unavailable:', err?.message ?? err);
   }
 
   // ---- Phase 03: 30-day feed + bar ---------------------------------------
@@ -1236,9 +1274,39 @@ async function boot() {
       return null;
     }
   }
+  /* PHASE 05 TASK 30 — audio bus + gesture arm. The engine constructs no
+   * AudioContext until the first real pointer/key gesture; `M` reaches it via
+   * the HUD's onMute below. Kept deliberately tiny: no other block touches it. */
+  try {
+    soundRef = createSoundEngine();
+    const armAudio = () => {
+      try { soundRef?.arm(); } catch { /* audio never breaks input */ }
+    };
+    window.addEventListener('pointerdown', armAudio, { passive: true });
+    window.addEventListener('keydown', armAudio);
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.warn('[ring2] sound unavailable:', err?.message ?? err);
+    soundRef = null;
+  }
   let hud = null;
   try {
-    hud = buildRingHud(el, { onLevel: handleLevel });
+    hud = buildRingHud(el, {
+      onLevel: handleLevel,
+      // M / SOUND button: flip the real engine, then reflect the state it
+      // reports (SOUND · ON only when the bus is actually live). Unmuting
+      // confirms audibly; muting is silent by definition.
+      onMute: (next) => {
+        if (!soundRef) return next;
+        const muted = soundRef.setMuted(next);
+        if (!muted) {
+          soundRef.play('confirm');
+          soundRef.tactile();
+        }
+        return muted;
+      },
+      getMuted: () => (soundRef ? soundRef.isMuted() : false),
+    });
   } catch { /* hud chrome never breaks boot */ }
 
   /* Live chrome (Phase 02 Lane F): the compass needle + scale bar follow the
@@ -2995,6 +3063,10 @@ async function boot() {
     sceneTimeStats: () => { try { return sceneTimeLayer?.stats?.() ?? null; } catch { return null; } },
     get liveSource() { return liveSource; },
     refreshLive: (force = true) => { try { return liveSource?.refresh?.({ force }); } catch { return null; } },
+    /* Phase 05 probes: real audio bus + action pipeline/panel. */
+    get sound() { return soundRef; },
+    get actions() { return opsPipeline; },
+    get actionsPanel() { return actionsPanel; },
     selectAsset: (key) => selectAsset(key),
     pickAt: (clientX, clientY) => pickAt(clientX, clientY),
     setTime: (day) => setTime(day),

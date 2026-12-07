@@ -1,0 +1,432 @@
+/* src/ring2/ops/actions.css — work-order approval panel (Phase 05, Task 29).
+ * Token-only (--ops-* / --sp-*): dusk panel + chamfer-cut language shared with
+ * the asset panel and time bar; no raw colours. Docked right, between the
+ * right column and the bottom system cluster, so it never covers the time bar
+ * (top-centre), the scale bar (bottom-centre) or the mix + system rows
+ * (bottom-right: their tops sit at 100% - 102px, panel stops 110px short).
+ *
+ * Layout discipline at 1440x900 and down:
+ *   - fixed header, note, status, queue header and audit chrome; only the
+ *     queue and audit scroll, so the panel keeps one silhouette at every size;
+ *   - rows are one title line + one truncated meta line + one button line,
+ *     which fits 6 rows at 1440x900 instead of 3.5;
+ *   - the queue header prints the visible slice (1–6 / 16) and the list wrap
+ *     paints a bottom fade while more rows remain, so the second screen of
+ *     work orders is discoverable without hovering the scrollbar.
+ */
+
+.ops-hud__ops {
+  position: absolute;
+  top: 230px;
+  right: var(--ops-inset);
+  width: min(360px, calc(100% - 2 * var(--ops-inset)));
+  max-height: calc(100% - 340px);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: var(--ops-pad-y) var(--ops-pad-x);
+  box-sizing: border-box;
+  background: var(--ops-panel-deep);
+  border: 1px solid var(--ops-border);
+  color: var(--ops-ink);
+  font-family: var(--ops-font-mono);
+  font-size: var(--ops-fs-sm);
+  line-height: 1.4;
+  letter-spacing: 0.05em;
+  pointer-events: auto;
+  --cut: var(--ops-cut-lg);
+  clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
+}
+
+.ops-hud__ops-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.ops-hud__ops-title {
+  flex: 1 1 auto;
+  font-size: var(--ops-fs-md);
+  letter-spacing: 0.1em;
+  color: var(--ops-bone);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ops-hud__ops-count {
+  color: var(--ops-pale);
+  font-size: var(--ops-fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.ops-hud__ops-collapse {
+  flex: 0 0 auto;
+  background: none;
+  border: 1px solid var(--ops-border);
+  color: var(--ops-ink);
+  font: inherit;
+  line-height: 1;
+  padding: 2px 5px;
+  cursor: pointer;
+}
+
+.ops-hud__ops-collapse:hover {
+  border-color: var(--ops-border-strong);
+}
+
+.ops-hud__ops-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ops-hud__ops--collapsed .ops-hud__ops-body {
+  display: none;
+}
+
+.ops-hud__ops-note {
+  flex: 0 0 auto;
+  font-size: var(--ops-fs-sm);
+  letter-spacing: 0.08em;
+  opacity: 0.55;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ops-hud__ops-status {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  min-height: 2.4em;
+  max-height: 3.4em;
+  padding: 3px 6px;
+  border-left: 2px solid var(--ops-border-strong);
+  color: var(--ops-ink);
+  opacity: 0.9;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ops-border-strong) transparent;
+}
+
+.ops-hud__ops-status--ok {
+  border-left-color: var(--ops-pale);
+  color: var(--ops-pale);
+}
+
+.ops-hud__ops-status--blocked {
+  border-left-color: var(--ops-red-critical);
+  color: var(--ops-bone);
+}
+
+/* Queue region: header + scroller + fade overlay. */
+.ops-hud__ops-listwrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ops-hud__ops-listhead {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+
+.ops-hud__ops-listlabel {
+  flex: 1 1 auto;
+}
+
+.ops-hud__ops-listrange {
+  color: var(--ops-pale);
+  opacity: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.ops-hud__ops-listmore {
+  color: var(--ops-amber-watch);
+  opacity: 1;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ops-hud__ops-listwrap::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 5px;
+  bottom: 0;
+  height: 18px;
+  background: linear-gradient(to bottom, transparent, var(--ops-panel-deep) 88%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms linear;
+}
+
+.ops-hud__ops-listwrap--more::after {
+  opacity: 1;
+}
+
+.ops-hud__ops-listwrap::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 5px;
+  top: 18px;
+  height: 12px;
+  background: linear-gradient(to top, transparent, var(--ops-panel-deep) 90%);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 1;
+  transition: opacity 140ms linear;
+}
+
+.ops-hud__ops-listwrap--less::before {
+  opacity: 1;
+}
+
+.ops-hud__ops-list {
+  position: relative; /* offsetTop origin for the visible-slice readout */
+  flex: 1 1 auto;
+  min-height: 72px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-right: 4px;
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ops-border-strong) transparent;
+  overscroll-behavior: contain;
+}
+
+.ops-hud__ops-list::-webkit-scrollbar,
+.ops-hud__ops-audit::-webkit-scrollbar,
+.ops-hud__ops-status::-webkit-scrollbar {
+  width: 5px;
+}
+
+.ops-hud__ops-list::-webkit-scrollbar-track,
+.ops-hud__ops-audit::-webkit-scrollbar-track,
+.ops-hud__ops-status::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ops-hud__ops-list::-webkit-scrollbar-thumb,
+.ops-hud__ops-audit::-webkit-scrollbar-thumb,
+.ops-hud__ops-status::-webkit-scrollbar-thumb {
+  background: var(--ops-border-strong);
+}
+
+.ops-hud__ops-list::-webkit-scrollbar-thumb:hover,
+.ops-hud__ops-audit::-webkit-scrollbar-thumb:hover,
+.ops-hud__ops-status::-webkit-scrollbar-thumb:hover {
+  background: var(--ops-edge);
+}
+
+.ops-hud__ops-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  gap: 1px 6px;
+  padding: 4px 6px;
+  border: 1px solid var(--ops-border);
+  background: var(--ops-panel);
+}
+
+.ops-hud__ops-row[data-status="executed"] {
+  border-color: var(--ops-border-strong);
+}
+
+.ops-hud__ops-rowtext {
+  min-width: 0;
+}
+
+.ops-hud__ops-rowtitle {
+  color: var(--ops-bone);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ops-hud__ops-rowmeta {
+  font-size: var(--ops-fs-sm);
+  line-height: 1.3;
+  opacity: 0.6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ops-hud__ops-chip {
+  align-self: start;
+  padding: 0 4px;
+  border: 1px solid var(--ops-border);
+  font-size: var(--ops-fs-sm);
+  line-height: 14px;
+  letter-spacing: 0.08em;
+  color: var(--ops-ink);
+  white-space: nowrap;
+}
+
+.ops-hud__ops-row[data-status="requested"] .ops-hud__ops-chip {
+  border-color: var(--ops-warn);
+  color: var(--ops-warn);
+}
+
+.ops-hud__ops-row[data-status="approved"] .ops-hud__ops-chip {
+  border-color: var(--ops-amber-watch);
+  color: var(--ops-amber-watch);
+}
+
+.ops-hud__ops-row[data-status="executed"] .ops-hud__ops-chip {
+  border-color: var(--ops-border-strong);
+  color: var(--ops-pale);
+}
+
+.ops-hud__ops-btns {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 4px;
+  margin-top: 1px;
+}
+
+.ops-hud__ops-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  background: none;
+  border: 1px solid var(--ops-border);
+  color: var(--ops-ink);
+  font: inherit;
+  font-size: var(--ops-fs-sm);
+  line-height: 1.2;
+  letter-spacing: 0.06em;
+  padding: 3px 4px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ops-hud__ops-btn:hover {
+  border-color: var(--ops-border-strong);
+  color: var(--ops-pale);
+}
+
+.ops-hud__ops-btn:active {
+  background: var(--ops-panel-cam);
+}
+
+.ops-hud__ops-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.ops-hud__ops-btn:disabled:hover {
+  border-color: var(--ops-border);
+  color: var(--ops-ink);
+}
+
+.ops-hud__ops-btn:focus-visible,
+.ops-hud__ops-collapse:focus-visible {
+  outline: 1px solid var(--ops-pale);
+  outline-offset: 1px;
+}
+
+.ops-hud__ops-audit-head {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  padding-top: 3px;
+  border-top: 1px solid var(--ops-border);
+  letter-spacing: 0.1em;
+  color: var(--ops-bone);
+}
+
+.ops-hud__ops-audit-count {
+  color: var(--ops-pale);
+  font-variant-numeric: tabular-nums;
+}
+
+.ops-hud__ops-audit {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  list-style: none;
+  margin: 0;
+  padding: 0 4px 0 0;
+  max-height: 72px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ops-border-strong) transparent;
+  overscroll-behavior: contain;
+}
+
+.ops-hud__ops-audit-row {
+  font-size: var(--ops-fs-sm);
+  line-height: 1.35;
+  color: var(--ops-ink);
+  opacity: 0.85;
+  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ops-hud__ops-audit-empty {
+  font-size: var(--ops-fs-sm);
+  opacity: 0.5;
+}
+
+/* Narrow HUD columns: keep the buttons legible and the meta ellipsis honest. */
+@media (max-width: 1180px) {
+  .ops-hud__ops {
+    width: 320px;
+  }
+}
+
+@media (max-width: 980px) {
+  .ops-hud__ops {
+    width: 300px;
+  }
+}
+
+/* Short viewports: give the queue back the height the audit was holding. */
+@media (max-height: 830px) {
+  .ops-hud__ops-audit {
+    max-height: 58px;
+  }
+}
+
+@media (max-height: 720px) {
+  .ops-hud__ops-note {
+    display: none;
+  }
+
+  .ops-hud__ops-status {
+    min-height: 2em;
+    max-height: 2.8em;
+  }
+
+  .ops-hud__ops-audit {
+    max-height: 40px;
+  }
+}

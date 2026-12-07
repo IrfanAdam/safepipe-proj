@@ -1,0 +1,274 @@
+// tests/ring2-actions-ui.test.js — Phase 05 Task 29 HUD surface.
+//
+// Drives the real panel handlers against the real pipeline in a minimal fake
+// DOM: EXECUTE before approval must paint BLOCKED and leave the audit empty;
+// request → approve → execute must paint OK and add exactly one audit row; a
+// second execute stays blocked. Also pins that the panel's CSS is token-only.
+//
+// [plan:2026-10-13_233337-ops3d-twin-work.md#phase-05]
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { register } from 'node:module';
+import { readFileSync } from 'node:fs';
+
+register('./css-stub-loader.mjs', import.meta.url);
+
+class FakeClassList {
+  constructor() {
+    this._s = new Set();
+  }
+  add(...c) { for (const x of c) this._s.add(x); }
+  remove(...c) { for (const x of c) this._s.delete(x); }
+  contains(c) { return this._s.has(c); }
+  toggle(c, force) {
+    if (force === undefined) {
+      if (this._s.has(c)) { this._s.delete(c); return false; }
+      this._s.add(c);
+      return true;
+    }
+    if (force) this._s.add(c); else this._s.delete(c);
+    return force;
+  }
+}
+
+class FakeEl {
+  constructor(tag) {
+    this.tagName = String(tag).toUpperCase();
+    this.children = [];
+    this.parent = null;
+    this.attributes = {};
+    this.style = {};
+    this.classList = new FakeClassList();
+    this._text = '';
+    this._listeners = {};
+  }
+  set className(v) {
+    this._className = String(v);
+    this.classList = new FakeClassList();
+    for (const c of this._className.split(/\s+/).filter(Boolean)) this.classList.add(c);
+  }
+  get className() { return this._className ?? ''; }
+  set textContent(v) {
+    this._text = String(v);
+    if (v === '') this.children = [];
+  }
+  get textContent() { return this._text; }
+  setAttribute(k, v) { this.attributes[k] = String(v); }
+  getAttribute(k) { return this.attributes[k] ?? null; }
+  appendChild(c) {
+    c.parent = this;
+    this.children.push(c);
+    return c;
+  }
+  append(...nodes) { for (const n of nodes) this.appendChild(n); }
+  insertBefore(node, ref) {
+    const i = this.children.indexOf(ref);
+    node.parent = this;
+    if (i < 0) this.children.push(node);
+    else this.children.splice(i, 0, node);
+    return node;
+  }
+  addEventListener(t, fn) { (this._listeners[t] ??= []).push(fn); }
+  removeEventListener() {}
+  remove() {
+    if (this.parent) {
+      this.parent.children = this.parent.children.filter((c) => c !== this);
+      this.parent = null;
+    }
+  }
+  click() { (this._listeners.click ?? []).forEach((fn) => fn()); }
+  get firstChild() { return this.children[0] ?? null; }
+}
+
+const find = (root, pred) => {
+  if (pred(root)) return root;
+  for (const c of root.children) {
+    const hit = find(c, pred);
+    if (hit) return hit;
+  }
+  return null;
+};
+const findAll = (root, pred, out = []) => {
+  if (pred(root)) out.push(root);
+  for (const c of root.children) findAll(c, pred, out);
+  return out;
+};
+const byTestId = (id) => (n) => n.attributes?.['data-testid'] === id;
+
+const g = globalThis;
+g.document = {
+  createElement: (tag) => new FakeEl(tag),
+  addEventListener: () => {},
+  removeEventListener: () => {},
+  fullscreenElement: null,
+};
+
+const { createActionPipeline } = await import('../src/ring2/ops/actions.js');
+const { mountActionsPanel, auditLine, actionSummary } = await import('../src/ring2/ops/actions-panel.js');
+const { WORK_ORDERS } = await import('../src/ring2/time/work-orders.js');
+
+const mount = () => {
+  const root = new FakeEl('div');
+  const events = [];
+  const pipeline = createActionPipeline({
+    workOrders: WORK_ORDERS,
+    now: (() => {
+      let t = 0;
+      return () => Date.UTC(2026, 11, 7, 10, 0, ++t);
+    })(),
+  });
+  const panel = mountActionsPanel(root, {
+    pipeline,
+    onEvent: (e) => events.push(e),
+  });
+  return { root, panel, pipeline, events };
+};
+
+const rowButton = (root, woId, phase) => {
+  const id = `act-${woId}`;
+  const row = find(root, (n) => n.attributes?.['data-action-id'] === id);
+  assert.ok(row, `row ${id} mounted`);
+  const btn = find(row, (n) => n.attributes?.['data-phase'] === phase);
+  assert.ok(btn, `button ${phase} mounted`);
+  return btn;
+};
+
+test('panel lists every fixture action as a draft with an empty audit', () => {
+  const { root, panel } = mount();
+  const rows = findAll(root, (n) => n.attributes?.['data-action-id']);
+  assert.equal(rows.length, WORK_ORDERS.length);
+  for (const row of rows) assert.equal(row.attributes['data-status'], 'draft');
+  const auditCount = find(root, byTestId('ops-audit-count'));
+  assert.equal(auditCount.textContent, '0');
+  const audit = find(root, byTestId('ops-audit'));
+  assert.equal(audit.children.length, 1, 'empty-state row');
+  assert.match(audit.children[0].textContent, /No executed actions/);
+  assert.equal(find(root, byTestId('ops-actions-count')).textContent, `0/${WORK_ORDERS.length}`);
+  panel.dispose();
+  assert.equal(root.children.length, 0);
+});
+
+test('queue names the scroller and reports the visible slice', () => {
+  const { root, panel } = mount();
+  const list = find(root, (n) => n.className === 'ops-hud__ops-list');
+  assert.ok(list, 'queue list mounted');
+  assert.equal(list.attributes.role, 'list');
+  const rows = findAll(root, (n) => n.attributes?.['data-action-id']);
+  for (const row of rows) assert.equal(row.attributes.role, 'listitem');
+  // No layout in the fake DOM, so the readout falls back to the whole queue.
+  assert.equal(
+    find(root, byTestId('ops-actions-range')).textContent,
+    `1–${WORK_ORDERS.length} / ${WORK_ORDERS.length}`,
+  );
+  const more = find(root, byTestId('ops-actions-more'));
+  assert.equal(more.textContent, '', 'no overflow cue without layout');
+  assert.ok(panel.els.listWrap.classList.contains('ops-hud__ops-listwrap'));
+  // Rows carry the full summary as a tooltip so the ellipsis never hides it.
+  const firstTitle = findAll(root, (n) => n.className === 'ops-hud__ops-rowtext')[0];
+  assert.match(firstTitle.title, new RegExp(WORK_ORDERS[0].id));
+  panel.dispose();
+});
+
+test('EXECUTE before approval paints BLOCKED and writes no audit entry', () => {
+  const { root, pipeline, events } = mount();
+  const wo = WORK_ORDERS[0];
+  rowButton(root, wo.id, 'execute').click();
+  const status = find(root, byTestId('ops-actions-status'));
+  assert.match(status.textContent, /^BLOCKED · execute/);
+  assert.match(status.textContent, /approval-required \(DRAFT\)/);
+  assert.equal(pipeline.auditCount(), 0);
+  assert.equal(find(root, byTestId('ops-audit-count')).textContent, '0');
+  assert.equal(events.at(-1).ok, false);
+  assert.equal(events.at(-1).phase, 'execute');
+  panelDraftStill(root, wo.id);
+});
+
+const panelDraftStill = (root, woId) => {
+  const row = find(root, (n) => n.attributes?.['data-action-id'] === `act-${woId}`);
+  assert.equal(row.attributes['data-status'], 'draft', 'row stays draft after refusal');
+};
+
+test('APPROVE before REQUEST is blocked too', () => {
+  const { root, pipeline } = mount();
+  const wo = WORK_ORDERS[1];
+  rowButton(root, wo.id, 'approve').click();
+  assert.match(find(root, byTestId('ops-actions-status')).textContent, /BLOCKED · approve/);
+  assert.equal(pipeline.get(`act-${wo.id}`).status, 'draft');
+});
+
+test('request → approve → execute paints OK, one audit row, then blocks a re-run', () => {
+  const { root, pipeline, events } = mount();
+  const wo = WORK_ORDERS[2];
+  const id = `act-${wo.id}`;
+
+  rowButton(root, wo.id, 'request').click();
+  assert.match(find(root, byTestId('ops-actions-status')).textContent, /^OK · request/);
+  assert.equal(pipeline.get(id).status, 'requested');
+
+  rowButton(root, wo.id, 'approve').click();
+  assert.match(find(root, byTestId('ops-actions-status')).textContent, /^OK · approve/);
+  assert.equal(pipeline.get(id).status, 'approved');
+
+  rowButton(root, wo.id, 'execute').click();
+  assert.match(find(root, byTestId('ops-actions-status')).textContent, /^OK · execute/);
+  assert.equal(pipeline.get(id).status, 'executed');
+
+  assert.equal(find(root, byTestId('ops-audit-count')).textContent, '1');
+  const audit = find(root, byTestId('ops-audit'));
+  assert.equal(audit.children.length, 1);
+  assert.match(audit.children[0].textContent, new RegExp(wo.id));
+  assert.match(audit.children[0].textContent, /^#01/);
+  assert.equal(find(root, byTestId('ops-actions-count')).textContent, `1/${WORK_ORDERS.length}`);
+  assert.deepEqual(events.map((e) => [e.phase, e.ok]), [
+    ['request', true], ['approve', true], ['execute', true],
+  ]);
+
+  rowButton(root, wo.id, 'execute').click();
+  assert.match(find(root, byTestId('ops-actions-status')).textContent, /already-executed/);
+  assert.equal(pipeline.auditCount(), 1);
+  assert.equal(find(root, byTestId('ops-audit')).children.length, 1);
+  // Re-request/re-approve are disabled once executed; EXECUTE stays live so
+  // the double-execute guard is demonstrable.
+  assert.equal(rowButton(root, wo.id, 'request').disabled, true);
+  assert.equal(rowButton(root, wo.id, 'approve').disabled, true);
+  assert.notEqual(rowButton(root, wo.id, 'execute').disabled, true);
+});
+
+test('audit line + row summary are stable pure formats', () => {
+  const entry = {
+    seq: 3, woId: 'wo-03-003', kind: 'pump',
+    executedAt: '2026-12-07T10:00:03.000Z',
+  };
+  assert.equal(auditLine(entry), '#03 · wo-03-003 · pump · 10:00:03 UTC');
+  assert.equal(auditLine(null), '—');
+  assert.equal(actionSummary({ woId: 'wo-1', assetKey: 'osm:tank:1', priority: 'high' }), 'wo-1 · osm:tank:1 · HIGH');
+});
+
+test('collapsing hides the body but keeps the panel docked', () => {
+  const { root, panel } = mount();
+  const collapse = find(root, byTestId('ops-actions')).children[0].children[2];
+  assert.equal(collapse.attributes['aria-expanded'], 'true');
+  collapse.click();
+  assert.equal(collapse.attributes['aria-expanded'], 'false');
+  assert.equal(find(root, byTestId('ops-actions')).classList.contains('ops-hud__ops--collapsed'), true);
+  panel.dispose();
+});
+
+test('actions.css is token-only (no raw colours)', () => {
+  const css = readFileSync(new URL('../src/ring2/ops/actions.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b/, 'no raw hex');
+  assert.doesNotMatch(css, /\b(rgb|rgba|hsl|hsla)\(/, 'no raw colour function');
+  assert.match(css, /var\(--ops-panel-deep\)/, 'panel surface uses tokens');
+});
+
+test('actions.css keeps the queue scrollable with an explicit affordance', () => {
+  const css = readFileSync(new URL('../src/ring2/ops/actions.css', import.meta.url), 'utf8');
+  // Panel stops short of the mix + system rows (their tops sit at 100% - 102px).
+  assert.match(css, /max-height:\s*calc\(100% - 340px\)/, 'panel reserves the bottom HUD');
+  assert.match(css, /scrollbar-width:\s*thin/, 'scrollbars stay visible');
+  assert.match(css, /ops-hud__ops-listwrap--more/, 'edge fade for a cut row');
+  assert.match(css, /ops-hud__ops-listmore/, 'visible-slice overflow cue');
+  assert.match(css, /@media \(max-height: 720px\)/, 'short viewport rules exist');
+  assert.match(css, /@media \(max-width: 980px\)/, 'narrow viewport rules exist');
+});

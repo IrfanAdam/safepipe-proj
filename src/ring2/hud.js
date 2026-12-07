@@ -3,9 +3,9 @@
  * Live-but-cheap HUD core: static v1 panel furniture + overlay chrome with
  * the clock tick, H hide, and 1/2/3 level keymap wired. Fullscreen, O/F/M,
  * and the Esc/popover manager stay owned by their lanes (overlays Lane B
- * owns popover exclusivity + Esc; O/F/M remain UI-only until twin wiring
- * lands; the fs lane owns the fullscreen button) — this lane adds no
- * second popover closer and no O/F/M handlers.
+ * owns popover exclusivity + Esc; O/F remain UI-only; M is wired through to
+ * the Phase 05 audio bus via cbs.onMute; the fs lane owns the fullscreen
+ * button) — this lane adds no second popover closer and no O/F handlers.
  * Styles come from the v1 token-only chain — design-system/ops-tokens.css
  * + src/ops3d/hud.css, imported here so the harness needs no HTML change
  * and no second copy of the stylesheet exists.
@@ -27,6 +27,10 @@ const isFormTarget = (e) =>
 export function buildRingHud(container, cbs = {}) {
   if (!container) throw new Error('buildRingHud: container requires a DOM element');
   const onLevel = cbs.onLevel ?? (() => {});
+  // Phase 05 Task 30: M/SOUND is real audio state, not a label. cbs.onMute
+  // returns the muted state the engine applied; getMuted seeds the label.
+  const onMute = cbs.onMute ?? (() => {});
+  const getMuted = cbs.getMuted ?? (() => false);
   const root = document.createElement('div');
   root.className = 'ops-hud';
   root.setAttribute('data-testid', 'ops-hud');
@@ -34,7 +38,7 @@ export function buildRingHud(container, cbs = {}) {
   const furniture = buildFurniture(root);
   // Forward-compat: Lane C wires level buttons via (container, { onLevel }).
   // Lane B's buildOverlays(root) ignores the extra arg until then.
-  const overlays = buildOverlays(root, { container, onLevel });
+  const overlays = buildOverlays(root, { container, onLevel, onMute, getMuted });
 
   // Live clock (v1 parity): 1s tick refreshing the furniture clock node.
   const clockTick = () => {
