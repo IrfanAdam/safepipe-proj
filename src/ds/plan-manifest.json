@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T07:11:22.477Z",
+  "generated": "2026-12-07T07:12:04.724Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -20,6 +20,15 @@
     "2026-10-19_150735-changelog-readability.md"
   ],
   "commits": [
+    {
+      "sha": "37cd8dc",
+      "full": "37cd8dc5931211f52142be2d7bd654cf1df8d657",
+      "date": "2026-12-07",
+      "time": "12:41",
+      "subject": "feat(twin): named asset registry + zero-draw picker [plan:2026-10-13_233337-ops3d-twin-work.md#phase-02]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-02"
+    },
     {
       "sha": "b765836",
       "full": "b7658362e867411665be56856bbb20c5f3ac8e16",
@@ -7303,9 +7312,12 @@
     }
   ],
   "wip": [
-    "public/data/sangachal-assets.json",
-    "scripts/build-assets.mjs",
-    "src/ring2/assets/pick.js",
-    "src/ring2/assets/registry.js"
+    "docs/source-manifest.json",
+    "public/data/usgs-sangachal-30d.json",
+    "public/data/weather-sangachal-30d.json",
+    "src/ring2/feeds/seismic.js",
+    "src/ring2/feeds/weather.js",
+    "src/ring2/time/feed.js",
+    "src/ring2/time/work-orders.js"
   ]
 }
