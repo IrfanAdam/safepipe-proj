@@ -3734,7 +3734,7 @@ async function boot() {
     }
   };
   try {
-    mountSim(el, { sampleBase: (x, z) => sampleH(x, z) * VEX });
+    mountSim(el, { sampleBase: (x, z) => sampleH(x, z) * VEX, scene: twin.scene });
   } catch { /* sim HUD never breaks boot */ }
   initTwinUi().catch((err) => {
     // eslint-disable-next-line no-console

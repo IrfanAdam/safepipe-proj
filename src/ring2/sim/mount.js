@@ -15,6 +15,7 @@ import { mountSimHud } from './hud-sim.js';
 import { buildSubsidenceField, fieldDigest } from './subsidence.js';
 import { createSimState } from './sim-state.js';
 import { PRESET_ORDER } from './presets.js';
+import { createSubsidenceFieldLayer } from './field-mesh.js';
 
 const SIM_STEP_MS = 6 * 60 * 60 * 1000; // one real second = six sim hours
 const TICK_MS = 1000;
@@ -27,7 +28,7 @@ function queryParams() {
   }
 }
 
-export function mountSim(root, { sampleBase = null } = {}) {
+export function mountSim(root, { sampleBase = null, scene = null } = {}) {
   if (!root || typeof document === 'undefined') return null;
   const params = queryParams();
   const qPreset = String(params.get('sim') ?? '').toLowerCase();
@@ -36,18 +37,33 @@ export function mountSim(root, { sampleBase = null } = {}) {
   const state = createSimState({ preset: startPreset, seed: qSeed || undefined });
 
   let field = null;
+  /* Phase 04 modeled overlay: one layer, added to the twin scene when the
+   * caller supplies it. Born hidden (simState.active === false), switched
+   * only by sync() from the HUD render path — same rule as the watermark.
+   * [plan:2026-10-13_233337-ops3d-twin-work.md#phase-04] */
+  let layer = null;
+  if (scene) {
+    try {
+      layer = createSubsidenceFieldLayer({ simState: state });
+      scene.add(layer.object);
+    } catch { /* overlay never breaks boot */ }
+  }
   const rebuild = () => {
     field = buildSubsidenceField({
       seed: state.seed,
       preset: state.preset,
       baseHeight: sampleBase,
     });
+    try { layer?.setField(field); } catch { /* stale field never breaks boot */ }
     return field;
   };
   rebuild();
 
   let hud = null;
-  const render = () => hud?.render(state);
+  const render = () => {
+    hud?.render(state);
+    try { layer?.sync(state); } catch { /* visibility never breaks boot */ }
+  };
 
   const applyPreset = (name) => {
     const key = String(name ?? '').trim().toLowerCase();
@@ -102,6 +118,7 @@ export function mountSim(root, { sampleBase = null } = {}) {
     state,
     get field() { return field; },
     get hud() { return hud; },
+    get layer() { return layer; },
     start,
     stop,
     toggle,
@@ -112,6 +129,8 @@ export function mountSim(root, { sampleBase = null } = {}) {
     dispose() {
       try { clearInterval(timer); } catch { /* teardown is best-effort */ }
       hud?.dispose?.();
+      try { layer?.dispose?.(); } catch { /* teardown is best-effort */ }
+      try { layer?.object?.parent?.remove(layer.object); } catch { /* teardown is best-effort */ }
     },
   };
 
