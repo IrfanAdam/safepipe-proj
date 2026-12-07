@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-06T19:58:53.706Z",
+  "generated": "2026-12-07T07:09:51.653Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -20,6 +20,15 @@
     "2026-10-19_150735-changelog-readability.md"
   ],
   "commits": [
+    {
+      "sha": "94c966d",
+      "full": "94c966d474aac881776310b1ffcfe509d5de2541",
+      "date": "2026-12-07",
+      "time": "01:29",
+      "subject": "fix(twin): clean mix-50 plate + single-pass AO [plan:2026-10-13_233337-ops3d-twin-work.md#phase-01]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-01"
+    },
     {
       "sha": "4b9da9e",
       "full": "4b9da9ed5d399c4b2e8d3af625092c8bfecce9a2",
@@ -7276,7 +7285,7 @@
     }
   ],
   "wip": [
-    "src/ring2/facilities/osm-massing.js",
-    "src/ring2/overlays.js"
+    "src/ring2/overlays.js",
+    "src/ring2/terrain-shade.js"
   ]
 }

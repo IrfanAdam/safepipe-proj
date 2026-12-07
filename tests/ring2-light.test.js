@@ -17,8 +17,12 @@ import {
   SUN_POS, SHADOW_MAP_SIZE, SHADOW_BOX_M, SHADOW_NEAR, SHADOW_FAR,
   SHADOW_BIAS, SHADOW_NORMAL_BIAS, SHADOW_ARM_MAX_FRAMES,
   WATER_ROUGHNESS, WATER_METALNESS,
+  TONE_MAPPING, TONE_EXPOSURE, GROUND_EXPOSURE,
   shadowRole, groundPlateAlpha,
 } from '../src/ring2/overlays.js';
+import {
+  terrainShade, SHADE_SUN, SHADE_MIN, SHADE_MAX, SHADE_GAIN, SHADE_STEP_M,
+} from '../src/ring2/terrain-shade.js';
 
 const srcOf = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const THREE_SRC = 'node_modules/three/src';
@@ -164,4 +168,113 @@ test('three keeps USE_COLOR_ALPHA in the lit shade path (Standard too)', () => {
   assert.match(frag, /diffuseColor \*= vColor;/, 'alpha included in the vertex-colour merge');
   const prog = readFileSync(new URL(`../${THREE_SRC}/renderers/webgl/WebGLProgram.js`, import.meta.url), 'utf8');
   assert.match(prog, /vertexAlphas \? '#define USE_COLOR_ALPHA'/, 'RGBA attribute turns the alpha path on');
+});
+
+/* ------------------------------------------------------------------ *
+ * Phase 01 light/air: NW-sun hillshade baked into the takeover plate. *
+ * ------------------------------------------------------------------ */
+
+test('hillshade: NW-sun rig, mean-1 band, flat plane is exactly 1', () => {
+  // Same octant/ratio as the live sun (SUN_POS) so baked relief and the
+  // Lambert key agree about which faces are lit.
+  assert.deepEqual({ ...SHADE_SUN }, { x: SUN_POS.x, y: SUN_POS.y, z: SUN_POS.z });
+  assert.equal(SHADE_MIN, 0.82);
+  assert.equal(SHADE_MAX, 1.14);
+  assert.ok(SHADE_GAIN > 0, 'slope gain is positive');
+  assert.ok(SHADE_STEP_M >= 60 && SHADE_STEP_M <= 240, 'step is a real slope, not a DEM stair');
+
+  // A plane has no slope: the term must be EXACTLY neutral, not merely close.
+  assert.equal(terrainShade(1234, -5678, () => 42), 1);
+  assert.equal(terrainShade(0, 0, () => -28), 1);
+  // Junk in -> neutral (a dead sampler can never darken the plate).
+  assert.equal(terrainShade(NaN, 0, () => 0), 1);
+  assert.equal(terrainShade(0, 0, null), terrainShade(0, 0));
+});
+
+test('hillshade: slope sign follows the NW sun (west-facing lit, east dark)', () => {
+  const ramp = (k) => (x) => k * x; // dh/dx = k
+  // Height rising to the east (dh/dx > 0) => normal leans WEST, toward the
+  // sun at x < 0 => brighter than flat.
+  const westLit = terrainShade(0, 0, ramp(0.05));
+  assert.ok(westLit > 1, `west-facing slope brightens (${westLit.toFixed(3)})`);
+  // Height falling to the east (dh/dx < 0) => normal leans EAST, away from
+  // the sun => darker than flat.
+  const eastDark = terrainShade(0, 0, ramp(-0.05));
+  assert.ok(eastDark < 1, `east-facing slope darkens (${eastDark.toFixed(3)})`);
+  // Roughly mirrored about the flat plane's 1.0 and inside the band (not
+  // exactly symmetric: normalisation and the sun's own z/y ratio skew it).
+  assert.ok(Math.abs((westLit - 1) + (eastDark - 1)) < 0.02, 'roughly mirrored');
+  assert.ok(westLit <= SHADE_MAX && eastDark >= SHADE_MIN);
+  // Same law on z: the sun sits at z > 0, so a face tilting north (-z) is
+  // lit and one tilting south (+z) is dark.
+  const northLit = terrainShade(0, 0, (x, z) => -0.1 * z);
+  const southDark = terrainShade(0, 0, (x, z) => 0.1 * z);
+  assert.ok(northLit > 1 && southDark < 1, 'north lit / south dark');
+});
+
+test('hillshade: stays inside 0.82..1.14 on the real field', () => {
+  let mn = Infinity;
+  let mx = -Infinity;
+  for (let i = 0; i < 25; i++) {
+    for (let j = 0; j < 25; j++) {
+      const x = -10000 + (20000 * j) / 24;
+      const z = -10000 + (20000 * i) / 24;
+      const s = terrainShade(x, z);
+      assert.ok(Number.isFinite(s), `finite at ${x},${z}`);
+      if (s < mn) mn = s;
+      if (s > mx) mx = s;
+    }
+  }
+  assert.ok(mn >= SHADE_MIN && mx <= SHADE_MAX, `range ${mn.toFixed(3)}..${mx.toFixed(3)}`);
+  // A cliff clamps instead of blowing out: any steep face away from the sun
+  // pins MIN, and a steep face into the sun pins MAX.
+  assert.equal(terrainShade(0, 0, (x) => 5000 * x), SHADE_MIN);
+  assert.equal(terrainShade(0, 0, (x) => 0.8 * x), SHADE_MAX); // n ~ sun dir
+});
+
+test('hillshade is baked into the ground plate vertex colour only', () => {
+  const src = srcOf('src/ring2/overlays.js');
+  // Imported and applied per vertex, multiplied into the LINEAR colour.
+  assert.match(src, /import \{ terrainShade \} from '\.\/terrain-shade\.js'/);
+  assert.match(src, /const shade = terrainShade\(positions\[i \* 3\], positions\[i \* 3 \+ 2\]\)/);
+  assert.match(src, /colors\.push\(c\.r \* shade, c\.g \* shade, c\.b \* shade\)/);
+  // The mix law and endpoints are untouched: relief must never tint the
+  // photo at mix 50 (plate alpha is 0 there).
+  assert.equal(groundPlateAlpha(0.5), 0);
+  assert.match(src, /const LIFT_GROUND_M = DRAPE_LIFTS\.GROUND;/);
+  // No palette re-grade smuggled in with the relief term.
+  assert.match(src, /const APPLY_DERIVED_GROUND = false;/);
+});
+
+/* ------------------------------------------------------------------ *
+ * Phase 01 light/air: tone mapping + ground exposure decisions.      *
+ * ------------------------------------------------------------------ */
+
+test('tone mapping: shipped curve is the measured winner, pinned', () => {
+  // A/B (dpr2 mix100 ISO, full-frame mean luma; NoToneMapping = 45.7):
+  // ACES 1.0/1.2/1.4 = 30.0/34.8/39.2 (darker), ACES 2.4 = 57.0 but clips
+  // the hills; Neutral 1.0/1.2/1.4 = 25.3/28.6/31.9; AgX 1.2 = 50.2,
+  // AgX 2.0 = 66.8 with milky blacks. NoToneMapping at 1.0 ships.
+  assert.equal(TONE_MAPPING, 0, 'NoToneMapping');
+  assert.equal(TONE_EXPOSURE, 1.0);
+  const src = srcOf('src/ring2/overlays.js');
+  assert.match(src, /renderer\.toneMapping = TONE_MAPPING;/);
+  assert.match(src, /renderer\.toneMappingExposure = TONE_EXPOSURE;/);
+});
+
+test('ground exposure: one linear gain, applied once, applied to authored bands', () => {
+  assert.ok(GROUND_EXPOSURE > 1, 'the plate was measured too dark');
+  assert.ok(GROUND_EXPOSURE <= 3, 'stay inside the measured A/B band');
+  const src = srcOf('src/ring2/overlays.js');
+  // Gain multiplies the LAND bands exactly once, after the held solve; the
+  // sea key is left as authored so the Water overlay stays on the photo tone.
+  assert.match(src, /if \(GROUND_EXPOSURE !== 1\) \{/);
+  assert.match(src, /sea: palette\.sea,/);
+  assert.match(src, /low: palette\.low\.map\(\(v\) => v \* k\)/);
+  assert.match(src, /high: palette\.high\.map\(\(v\) => v \* k\)/);
+  // The bands themselves and the held derivation are unchanged, so the
+  // semantic palette and the honesty hold survive the exposure lift.
+  assert.match(src, /low: \[0x34, 0x3a, 0x3f\]/);
+  assert.match(src, /high: \[0x7a, 0x7b, 0x72\]/);
+  assert.match(src, /const APPLY_DERIVED_GROUND = false;/);
 });

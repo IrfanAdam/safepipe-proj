@@ -36,6 +36,7 @@ import { ringRevealForProgress, TWIN_CONTENT_SAMPLE_N, TWIN_CONTENT_MID_DIV, TWI
 import { PIXEL_RATIO_CAP, resolvePixelRatio } from './perf-budgets.js';
 import { TIER } from './facilities/dims.js';
 import { srgb255ToLinear, meanIrradiance, deriveGroundPalette, getPhotoTone, onPhotoTone } from './tone.js';
+import { terrainShade } from './terrain-shade.js';
 
 /* REF GATE 2: every overlay renderable carries userData.tier. All overlay
  * geometry is computed from the real field/site constants (mapped radius,
@@ -89,6 +90,53 @@ export const SHADOW_ARM_MAX_FRAMES = 240;
  * teal fill, still feathered by the per-vertex RGBA shoreline alpha. */
 export const WATER_ROUGHNESS = 0.28;
 export const WATER_METALNESS = 0.12;
+
+/* TONE MAPPING (Phase 01 light/air, lane L). Measured A/B on the dpr2
+ * 1440x900 walk set (mix100 ISO, full-frame mean luma from NoToneMapping's
+ * 45.7):
+ *   ACES 1.0 -> 30.0 | ACES 1.2 -> 34.8 | ACES 1.4 -> 39.2  (all DARKER:
+ *     the ACES RRT toe crushes the plate's low albedo);
+ *   ACES 2.0 -> 50.3 | ACES 2.4 -> 57.0 but the upper-right hills read
+ *     washed (highlight detail gone) — rejected as a worse frame;
+ *   Neutral 1.0 -> 25.3 / 1.2 -> 28.6 / 1.4 -> 31.9 (Neutral's shadow toe
+ *     black-crushes this plate — rejected);
+ *   AgX 1.2 -> 50.2 (clean) | AgX 2.0 -> 66.8 but the blacks lift to
+ *     charcoal (p10 31 -> 48) — rejected as milky.
+ * The frame's darkness is an ALBEDO/exposure problem, not a transfer-curve
+ * problem, so tone mapping alone cannot lift it without washing something.
+ * Ship NoToneMapping at exposure 1.0 (the measured best) and lift the plate
+ * with GROUND_EXPOSURE below; the constants stay exported so the node pins
+ * and any later re-grade read the same numbers. */
+export const TONE_MAPPING = THREE.NoToneMapping;
+export const TONE_EXPOSURE = 1.0;
+
+/* GROUND EXPOSURE (Phase 01 light/air, lane L). The authored plate albedo
+ * renders the coastal plain at mean luma ~44 while the satellite photo over
+ * the same plain reads ~158 (dpr2 1440x900 ISO, 300x200 patches). A schematic
+ * twin should not copy the photo's exposure — that is the held derived solve
+ * the owner rejected as a washed film — but at 44 the plate reads as a dark
+ * planimetric fill. The phase's own measured target is mean luma ~68, and a
+ * LINEAR albedo gain of 2.6 lands the plain at 68.4 (full frame 63.9).
+ *
+ * A/B (mix100 ISO, plain-patch mean luma; full-frame in brackets — the sweep
+ * scaled every band, the shipped config lifts land only):
+ *   gain 1.0 -> 44.3 [45.6]
+ *   gain 1.8 -> 57.9 [58.0]
+ *   gain 2.2 -> 63.4 [63.1]  still read as a dark planimetric map
+ *   gain 2.6 -> 68.4 [63.9]  <- ships
+ * 2.6 clears the dark fill without milky blacks (shipped frame: p10 31.2,
+ * p90 103.6, max 244 — darks and highlights both intact) and the sea stays
+ * a distinct dark blue; the tank-vs-ground contrast still holds. It is the
+ * top of the tested band, and it lands on the phase's stated ~68 target.
+ *
+ * LAND BANDS ONLY: the `sea` key is left at 1.0 because the Water overlay
+ * already matches the photo's sea tone (twin ~31 vs photo ~32.5) and lifting
+ * the submerged plate would push the sea past it.
+ *
+ * This is a gain on the authored bands only. It is NOT the held photo-
+ * derived solve (APPLY_DERIVED_GROUND stays false): no hue/chroma copy, no
+ * per-frame adaptation — one constant. */
+export const GROUND_EXPOSURE = 2.6;
 
 /** Shadow role for one scene mesh (node-testable): 'both' casts + receives,
  * 'receive' only receives, 'none' stays out of the shadow pass entirely.
@@ -361,6 +409,11 @@ export function createOverlayTwin(container, opts = {}) {
     throw err;
   }
   renderer.setClearColor(0x000000, 0); // transparent: map shows through
+  /* Tone mapping (Phase 01 light/air): the measured best is NoToneMapping at
+   * exposure 1.0 — see TONE_MAPPING above for the ACES/Neutral/AgX numbers.
+   * Set here, once, so every material compiles against the shipped curve. */
+  renderer.toneMapping = TONE_MAPPING;
+  renderer.toneMappingExposure = TONE_EXPOSURE;
   /* Shadow pass (lane C): PCFSoft at 2 k so the plant's buildings throw
    * contact shadows onto the ground plate. Enabled here, once; the
    * casters/receivers are armed in renderTwin after the async massing
@@ -1226,6 +1279,19 @@ function edgeFade(x, z) {
       groundTone = { derived: false, photo: null, palette: null };
     }
 
+    /* Ground exposure (Phase 01 light/air): one linear gain on the LAND
+     * bands, applied after the derivation hold so a held solve is never
+     * double-graded. The sea key is left alone (Water already matches the
+     * photo). See GROUND_EXPOSURE for the measured A/B. */
+    if (GROUND_EXPOSURE !== 1) {
+      const k = GROUND_EXPOSURE;
+      palette = {
+        sea: palette.sea,
+        low: palette.low.map((v) => v * k),
+        high: palette.high.map((v) => v * k),
+      };
+    }
+
     const cSea = new THREE.Color(palette.sea[0], palette.sea[1], palette.sea[2]);
     const cLow = new THREE.Color(palette.low[0], palette.low[1], palette.low[2]);
     const cHigh = new THREE.Color(palette.high[0], palette.high[1], palette.high[2]);
@@ -1237,7 +1303,14 @@ function edgeFade(x, z) {
     const colors = [];
     for (let i = 0; i < heights.length; i++) {
       const c = colAt(heights[i]);
-      colors.push(c.r, c.g, c.b);
+      /* NW-sun hillshade (Phase 01 light/air): a modeled relief term baked
+       * into the plate's vertex COLOUR only — geometry, lifts, endpoints and
+       * the groundPlateAlpha mix law are untouched, so the photo at mix 50
+       * still composites over an alpha-0 plate and never meets this tint.
+       * The multiplier is mean-1 on flat ground (0.82..1.14 on slopes), so it
+       * adds form without re-grading the plate's exposure. */
+      const shade = terrainShade(positions[i * 3], positions[i * 3 + 2]);
+      colors.push(c.r * shade, c.g * shade, c.b * shade);
     }
     g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(colors), 3));
     groundMat = track(new THREE.MeshLambertMaterial({
