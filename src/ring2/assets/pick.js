@@ -195,6 +195,18 @@ export function createAssetPicker({
     return nearestLineAsset(ndcX, ndcY);
   }
 
+  /**
+   * Keep the road/paving pixel tolerance honest after a canvas resize.
+   * Width/height are CSS pixels (the same space as the NDC conversion).
+   */
+  function setViewport(w, h) {
+    const nw = Number(w);
+    const nh = Number(h);
+    if (Number.isFinite(nw) && nw > 0) viewport.width = nw;
+    if (Number.isFinite(nh) && nh > 0) viewport.height = nh;
+    return { ...viewport };
+  }
+
   function dispose() {
     if (disposed) return;
     disposed = true;
@@ -209,5 +221,5 @@ export function createAssetPicker({
     lineAssets.length = 0;
   }
 
-  return { proxies, pick, dispose };
+  return { proxies, pick, setViewport, dispose };
 }

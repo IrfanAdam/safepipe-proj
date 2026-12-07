@@ -1,0 +1,233 @@
+/* src/ring2/assets/hud-assets.css — asset panel chrome (Phase 02 UI lane).
+ * Token-only: every colour/size resolves through --ops-* / --sp-* (see
+ * design-system/ops-tokens.css). Same dusk panel + chamfer-cut language as
+ * the rest of the HUD; no new hues (amber stays the focus accent only).
+ */
+
+.ops-hud__asset {
+  position: absolute;
+  left: var(--ops-inset);
+  bottom: var(--ops-inset);
+  width: 288px;
+  max-height: calc(100% - 200px);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ops-pad-y);
+  padding: var(--ops-pad-y) var(--ops-pad-x);
+  background: var(--ops-panel-deep);
+  border: 1px solid var(--ops-border);
+  color: var(--ops-ink);
+  font-family: var(--ops-font-mono);
+  font-size: var(--ops-fs-md);
+  line-height: 1.5;
+  letter-spacing: 0.04em;
+  pointer-events: auto;
+  --cut: var(--ops-cut-lg);
+  clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
+}
+
+.ops-hud__asset[hidden] {
+  display: none;
+}
+
+.ops-hud__asset-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-spacing-sm);
+}
+
+.ops-hud__asset-headtext {
+  min-width: 0;
+}
+
+.ops-hud__asset-title {
+  font-size: var(--ops-fs-asset);
+  letter-spacing: 0.06em;
+  color: var(--ops-ink);
+  overflow-wrap: anywhere;
+}
+
+.ops-hud__asset-sub {
+  font-size: var(--ops-fs-sm);
+  letter-spacing: 0.1em;
+  opacity: 0.65;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.ops-hud__asset-close {
+  flex: 0 0 auto;
+  background: none;
+  border: 1px solid var(--ops-border);
+  color: var(--ops-ink);
+  font: inherit;
+  font-size: var(--ops-fs-sm);
+  line-height: 1;
+  padding: 4px 6px;
+  cursor: pointer;
+}
+
+.ops-hud__asset-close:hover {
+  border-color: var(--ops-border-strong);
+  color: var(--ops-pale);
+}
+
+.ops-hud__asset-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ops-hud__asset-chip {
+  font-size: var(--ops-fs-sm);
+  letter-spacing: 0.1em;
+  padding: 2px 8px;
+  border: 1px solid var(--ops-border);
+  color: var(--ops-ink);
+  opacity: 0.85;
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+}
+
+.ops-hud__asset-chip--tier[data-tier="derived"] {
+  border-color: var(--ops-border-strong);
+}
+
+.ops-hud__asset-chip--tier[data-tier="reconstructed"] {
+  border-color: var(--ops-amber-watch);
+  color: var(--ops-pale);
+}
+
+.ops-hud__asset-chip--tier[data-tier="approximated"] {
+  border-color: var(--ops-border-strong);
+  color: var(--ops-amber-watch);
+}
+
+.ops-hud__asset-chip--source[data-source="osm"] {
+  color: var(--ops-ink);
+}
+
+.ops-hud__asset-chip--source[data-source="board"] {
+  color: var(--ops-pale);
+  border-color: var(--ops-amber-glow);
+}
+
+.ops-hud__asset-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ops-hud__asset-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-spacing-sm);
+}
+
+.ops-hud__asset-label {
+  font-size: var(--ops-fs-sm);
+  letter-spacing: 0.1em;
+  opacity: 0.55;
+  flex: 0 0 auto;
+}
+
+.ops-hud__asset-value {
+  font-size: var(--ops-fs-sm);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.ops-hud__asset-focus {
+  background: var(--ops-panel);
+  border: 1px solid var(--ops-amber-watch);
+  color: var(--ops-pale);
+  font: inherit;
+  font-size: var(--ops-fs-sm);
+  letter-spacing: 0.16em;
+  padding: 6px 10px;
+  cursor: pointer;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+
+.ops-hud__asset-focus:hover {
+  background: var(--ops-amber-glow);
+  color: var(--ops-ink);
+}
+
+.ops-hud__asset-searchwrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-top: 1px solid var(--ops-border);
+  padding-top: var(--ops-pad-y);
+}
+
+.ops-hud__asset-search {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--ops-panel);
+  border: 1px solid var(--ops-border);
+  color: var(--ops-ink);
+  font: inherit;
+  font-size: var(--ops-fs-sm);
+  letter-spacing: 0.08em;
+  padding: 5px 8px;
+}
+
+.ops-hud__asset-search::placeholder {
+  color: var(--ops-ink);
+  opacity: 0.45;
+}
+
+.ops-hud__asset-search:focus {
+  outline: none;
+  border-color: var(--ops-border-strong);
+}
+
+.ops-hud__asset-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ops-hud__asset-result {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 1px solid transparent;
+  color: var(--ops-ink);
+  font: inherit;
+  padding: 4px 6px;
+  cursor: pointer;
+}
+
+.ops-hud__asset-result:hover {
+  border-color: var(--ops-border);
+  background: var(--ops-panel);
+}
+
+.ops-hud__asset-result-name {
+  font-size: var(--ops-fs-sm);
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+
+.ops-hud__asset-result-key {
+  font-size: var(--ops-fs-sm);
+  opacity: 0.5;
+  overflow-wrap: anywhere;
+}
+
+.ops-hud__asset-empty {
+  font-size: var(--ops-fs-sm);
+  letter-spacing: 0.12em;
+  opacity: 0.55;
+  padding: 4px 6px;
+}

@@ -28,6 +28,9 @@ import { sampleH } from './field.js';
 import { mountVectorsFromData } from './vectors.js';
 import { mountMixBar, loadMix } from './mix.js';
 import { buildRingHud } from './hud.js';
+import { loadRegistry } from './assets/registry.js';
+import { createAssetPicker } from './assets/pick.js';
+import { mountAssetPanel } from './assets/panel.js';
 import { scaleForLevel } from './hud-furniture.js';
 import { parseSectorQuery, resolveSector, TWIN_CLOSE_MSG, TWIN_READY_MSG, TWIN_FULLSCREEN_MSG, frameTarget, frameRange, clampHandoffRange, holdPolarForFrame, easeInOutCubic, easeInOutSmoother, buildTwinCloseMessage, buildTwinReadyMessage, buildTwinPaintedMessage, firstPaintDue, isTwinCloseMessage, isTwinFullscreenMessage, reversePlanForPhase, twinHoldPoseMatch, twinHoldPoseError, precacheStatus, toneGradeForMix, HANDOFF_PREWARM_MIN_FRAMES, READY_SETTLE_FRAMES, HANDOFF_HOLD_MS, HANDOFF_SWOOP_MS, HANDOFF_PUSH_MS, HANDOFF_REVERSE_MS, HANDOFF_START_MIX, HANDOFF_END_MIX, handoffRangeForFrame, HANDOFF_ISO_POLAR_DEG, isAtMaxZoom, scrubProgressForWheel, scrubProgressForWalk, scrubEntryForDelta, poseForScrubProgress, TWIN_SCRUB_PINCH_ENTER_PX, scrubTotalMs, buildForwardLegs, fwdProgressForStagedS, forwardRingPForProgress, poseAtIsoPolar, isTwinStagedMessage, isTwinRetargetMessage, parseTwinRetargetFrame, fwdStagedOwnsIntro, fwdAutoplayHeld, TWIN_FWD_REVEAL_START_PX, terminalPoseForAnchor, handoffRefitDue, poseAtAnchor, twinContentPass, frameAnchorOnSite, twinContentVerdict, TWIN_CONTENT_MIN_MIX, stagedReleaseAnchors, poseAtRangePure } from './sector.js';
 import { isSizedWH, waitForSized } from './sizeGate.js';
@@ -220,6 +223,218 @@ let waitingViewport = false;
 // Post-remount verify tokens: each adopt bumps adoptSeq so a stale verify
 // tick can't fire against a newer instance.
 let adoptSeq = 0;
+
+/* ---- Phase 02 live UI (lane-ui) -----------------------------------------
+ * Asset registry + picker + panel. Every init step is guarded: a failed
+ * registry fetch leaves the panel hidden and only console.warns — boot, the
+ * twin and the map never depend on any of it. Module scope so the
+ * window.__ring2 getters below can hand the async results to probes.
+ * [plan:2026-10-13_233337-ops3d-twin-work.md#phase-02] */
+let assetRegistry = null;
+let assetPicker = null;
+let assetPanel = null;
+let assetHighlight = null;
+let registryPromise = null;
+let assetPointerDown = null;
+let assetTargetListeners = null;
+
+/** Load the committed registry once; failure is a warn + null, never a throw. */
+function ensureRegistry() {
+  if (registryPromise) return registryPromise;
+  registryPromise = loadRegistry()
+    .then((registry) => {
+      assetRegistry = registry;
+      return registry;
+    })
+    .catch((err) => {
+      // eslint-disable-next-line no-console
+      console.warn('[ring2] asset registry unavailable — panel stays hidden:', err?.message ?? err);
+      return null;
+    });
+  return registryPromise;
+}
+
+/** Ground height at a local twin x/z (metres, VEX-scaled), 0 when unknown. */
+function assetGroundY(x, z) {
+  try {
+    return sampleH(x, z) * VEX;
+  } catch {
+    return 0;
+  }
+}
+
+function clearAssetHighlight() {
+  if (!assetHighlight) return;
+  try {
+    twin?.scene?.remove(assetHighlight);
+    assetHighlight.geometry?.dispose?.();
+    assetHighlight.material?.dispose?.();
+  } catch { /* highlight teardown is best-effort */ }
+  assetHighlight = null;
+}
+
+/** Box3 frame around a record's bounds, lifted off the live DEM. */
+function setAssetHighlight(record) {
+  clearAssetHighlight();
+  const b = record?.bounds;
+  if (!b || !twin?.scene) return null;
+  try {
+    const y0 = Math.min(assetGroundY(b.minX, b.minZ), assetGroundY(b.maxX, b.maxZ), assetGroundY(b.minX, b.maxZ), assetGroundY(b.maxX, b.minZ));
+    const h = Number.isFinite(record.h) ? record.h : 6;
+    const box = new THREE.Box3(
+      new THREE.Vector3(b.minX, y0, b.minZ),
+      new THREE.Vector3(b.maxX, y0 + h, b.maxZ),
+    );
+    const helper = new THREE.Box3Helper(box, 0xf0a232);
+    helper.name = 'asset-highlight';
+    twin.scene.add(helper);
+    assetHighlight = helper;
+    return helper;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * FOCUS: park the orbit on a record's anchor at a NEAR-ish range. The range is
+ * clamped 1500..3000 m but never below OrbitControls.minDistance, so a focus
+ * can't fight the orbit rails.
+ */
+function focusAsset(record) {
+  try {
+    if (!record || !twin?.camera || !twin?.controls) return null;
+    const tx = Number(record.x);
+    const tz = Number(record.z);
+    if (!Number.isFinite(tx) || !Number.isFinite(tz)) return null;
+    const ty = assetGroundY(tx, tz);
+    const minD = Number(twin.controls.minDistance);
+    let range = 2400;
+    range = Math.min(3000, Math.max(1500, range));
+    if (Number.isFinite(minD) && minD > range) range = minD;
+    let azim = Math.atan2(twin.camera.position.x - twin.controls.target.x, twin.camera.position.z - twin.controls.target.z);
+    if (!Number.isFinite(azim)) azim = 0;
+    const polar = (55 * Math.PI) / 180;
+    const sp = Math.sin(polar);
+    const cp = Math.cos(polar);
+    twin.controls.target.set(tx, ty, tz);
+    twin.camera.position.set(
+      tx + range * sp * Math.sin(azim),
+      ty + range * cp,
+      tz + range * sp * Math.cos(azim),
+    );
+    twin.updateControls();
+    const pose = twin.getPose();
+    return { target: { x: tx, y: ty, z: tz }, range, pose };
+  } catch {
+    return null;
+  }
+}
+
+/** Show the panel (and highlight) for a registry key. Probe: __ring2.selectAsset. */
+function selectAsset(key) {
+  try {
+    const record = assetRegistry?.byKey?.get?.(key);
+    if (!record) return null;
+    assetPanel?.show?.(record);
+    setAssetHighlight(record);
+    return {
+      key: record.key,
+      title: record.name,
+      cls: record.cls,
+      tier: record.tier,
+      source: record.source,
+      coords: `${Number(record.lat).toFixed(6)}, ${Number(record.lon).toFixed(6)}`,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Pick at a client (CSS-pixel) point, then show/hide the panel. */
+function pickAt(clientX, clientY) {
+  try {
+    if (!assetPicker || !twin?.canvas) return null;
+    const canvas = twin.canvas;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    assetPicker.setViewport?.(rect.width, rect.height);
+    const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ndcY = -(((clientY - rect.top) / rect.height) * 2 - 1);
+    const hit = assetPicker.pick(ndcX, ndcY);
+    if (!hit) {
+      assetPanel?.hide?.();
+      clearAssetHighlight();
+      return null;
+    }
+    assetPanel?.show?.(hit.record);
+    setAssetHighlight(hit.record);
+    return { key: hit.key, title: hit.record?.name ?? null, distance: hit.distance };
+  } catch {
+    return null;
+  }
+}
+
+/** Pointer picking: primary-button click under 6 px (a drag is an orbit). */
+function wireAssetPointer() {
+  const canvas = twin?.canvas;
+  if (!canvas || assetTargetListeners) return;
+  const onDown = (e) => {
+    if (!e || e.button !== 0) return;
+    assetPointerDown = { x: e.clientX, y: e.clientY, id: e.pointerId };
+  };
+  const onUp = (e) => {
+    if (!e || e.button !== 0 || !assetPointerDown) return;
+    if (e.pointerId !== undefined && assetPointerDown.id !== undefined && e.pointerId !== assetPointerDown.id) return;
+    const dx = e.clientX - assetPointerDown.x;
+    const dy = e.clientY - assetPointerDown.y;
+    assetPointerDown = null;
+    if (Math.hypot(dx, dy) > 6) return; // orbit drag, not a pick
+    pickAt(e.clientX, e.clientY);
+  };
+  canvas.addEventListener('pointerdown', onDown);
+  canvas.addEventListener('pointerup', onUp);
+  assetTargetListeners = { canvas, onDown, onUp };
+}
+
+/**
+ * Async Phase 02 UI boot. Runs after the twin/HUD exist and after
+ * window.__ring2 is published; every await is wrapped so a failed registry
+ * only console.warns (panel hidden), never a page error.
+ */
+async function initTwinUi() {
+  const root = (el && el.querySelector('.ops-hud')) || el;
+  const registry = await ensureRegistry();
+
+  // ---- Phase 02: panel (always present, hidden) + zero-draw picker --------
+  try {
+    assetPanel = mountAssetPanel(root, {
+      registry,
+      onFocus: focusAsset,
+      onClose: clearAssetHighlight,
+    });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.warn('[ring2] asset panel unavailable:', err?.message ?? err);
+  }
+  if (registry) {
+    try {
+      assetPicker = createAssetPicker({
+        registry,
+        camera: twin.camera,
+        scene: twin.scene,
+        width: twinDiv.clientWidth || 1440,
+        height: twinDiv.clientHeight || 900,
+      });
+      wireAssetPointer();
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn('[ring2] asset picker unavailable:', err?.message ?? err);
+    }
+  }
+
+}
+
+
 
 function containerWH() {
   return [(mapDiv?.clientWidth | 0) || 0, (mapDiv?.clientHeight | 0) || 0];
@@ -2372,6 +2587,13 @@ async function boot() {
       }
     },
     hud,
+    /* Phase 02/03 live UI (lane-ui). Getters because the registry/feed load
+     * asynchronously after this object is published; probes poll them. */
+    get assets() { return assetRegistry; },
+    get assetPicker() { return assetPicker; },
+    get assetPanel() { return assetPanel; },
+    selectAsset: (key) => selectAsset(key),
+    pickAt: (clientX, clientY) => pickAt(clientX, clientY),
     build: BUILD_ID,
     zoomFlip: 'up-out',
     getPose: () => twin.getPose(),
@@ -3362,6 +3584,14 @@ async function boot() {
 
   setInterval(paintStatus, 500);
   paintStatus();
+
+  /* Phase 02 live UI (lane-ui): asset panel/picker. Fire-and-forget after
+   * __ring2 + loop exist; initTwinUi swallows every failure into a
+   * console.warn so boot can never break on a missing registry. */
+  initTwinUi().catch((err) => {
+    // eslint-disable-next-line no-console
+    console.warn('[ring2] twin UI init skipped:', err?.message ?? err);
+  });
 }
 
 boot().catch((err) => {
