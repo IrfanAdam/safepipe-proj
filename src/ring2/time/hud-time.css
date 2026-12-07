@@ -88,7 +88,7 @@
 .ops-hud__time-rows {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px var(--sp-spacing-md);
+  gap: 6px 0;
   font-size: var(--ops-fs-sm);
   font-variant-numeric: tabular-nums;
 }
@@ -96,6 +96,13 @@
 .ops-hud__time-row {
   white-space: nowrap;
   opacity: 0.85;
+  padding: 0 12px;
+  border-left: 1px solid var(--ops-border);
+}
+
+.ops-hud__time-row:first-child {
+  padding-left: 0;
+  border-left: none;
 }
 
 .ops-hud__time-row[data-testid="time-quake"] {

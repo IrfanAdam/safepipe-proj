@@ -110,40 +110,40 @@ test('formatTimeState: date + mode + weather + wind labels', () => {
   const f = hudTime.formatTimeState(STATE, { live: false, catalog: 1 });
   assert.equal(f.dateLabel, '2026-11-22 06:00 UTC');
   assert.equal(f.modeLabel, 'HISTORY');
-  assert.equal(f.weatherLabel, '12.4°C · rain 0.0 mm');
-  assert.equal(f.windLabel, '4.2 m/s NW');
+  assert.equal(f.weatherLabel, 'TEMP 12.4°C · RAIN 0.0 mm');
+  assert.equal(f.windLabel, 'WIND 4.2 m/s NW');
   assert.equal(hudTime.formatTimeState(STATE, { live: true, catalog: 1 }).modeLabel, 'LIVE');
 });
 
 test('formatTimeState: infra and work-order counts follow the state', () => {
   const f = hudTime.formatTimeState(STATE, { live: false, catalog: 1 });
-  assert.equal(f.infraLabel, 'infra nom 2 · watch 1 · deg 1');
-  assert.equal(f.woLabel, 'WO open 1 · wip 2 · done 1');
+  assert.equal(f.infraLabel, 'INFRA 2 nom / 1 watch / 1 deg');
+  assert.equal(f.woLabel, 'WO 1 open / 2 wip / 1 done');
 });
 
 test('formatTimeState: quake line reports the catalogue and the gate verdict', () => {
   const below = hudTime.formatTimeState(STATE, { live: false, catalog: 1 });
-  assert.equal(below.quakeLabel, 'catalog 1 · below gate');
+  assert.equal(below.quakeLabel, 'SEISMIC catalog 1 · below gate');
 
   const pulse = hudTime.formatTimeState(
     { ...STATE, quakes: [{ mag: 4.6, pulse: true }] },
     { live: false, catalog: 1 },
   );
-  assert.equal(pulse.quakeLabel, 'M4.6 PULSE');
+  assert.equal(pulse.quakeLabel, 'SEISMIC M4.6 PULSE');
 
   // Empty state + no catalogue = the feed is missing: say so, invent nothing.
   const offline = hudTime.formatTimeState({ ...STATE, quakes: [] }, { live: false, catalog: null });
-  assert.equal(offline.quakeLabel, 'catalog — · feed offline');
+  assert.equal(offline.quakeLabel, 'SEISMIC — · feed offline');
   const noWeather = hudTime.formatTimeState({ ...STATE, weather: null }, {});
-  assert.equal(noWeather.weatherLabel, 'weather —');
+  assert.equal(noWeather.weatherLabel, 'TEMP — · RAIN —');
 });
 
 test('formatTimeState: missing feeds print em dashes, never fabricated values', () => {
   const f = hudTime.formatTimeState({ t: 'not-a-date', infra: [], workOrders: [], weather: null, quakes: [] }, {});
   assert.equal(f.dateLabel, '—');
-  assert.equal(f.weatherLabel, 'weather —');
-  assert.equal(f.windLabel, 'wind —');
-  assert.equal(f.infraLabel, 'infra —');
+  assert.equal(f.weatherLabel, 'TEMP — · RAIN —');
+  assert.equal(f.windLabel, 'WIND —');
+  assert.equal(f.infraLabel, 'INFRA —');
   assert.equal(f.woLabel, 'WO —');
   assert.equal(hudTime.formatTimeState(null, {}).modeLabel, 'HISTORY');
 });

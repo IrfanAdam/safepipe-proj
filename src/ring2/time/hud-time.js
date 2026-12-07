@@ -76,36 +76,36 @@ export function formatTimeState(state, { live = false, catalog = null } = {}) {
   const weather = s.weather ?? null;
 
   const weatherLabel = weather && Number.isFinite(Number(weather.tempC))
-    ? `${Number(weather.tempC).toFixed(1)}°C · rain ${Number(weather.rainMm ?? 0).toFixed(1)} mm`
-    : 'weather —';
+    ? `TEMP ${Number(weather.tempC).toFixed(1)}°C · RAIN ${Number(weather.rainMm ?? 0).toFixed(1)} mm`
+    : 'TEMP — · RAIN —';
   const windLabel = weather && Number.isFinite(Number(weather.windMs))
-    ? `${Number(weather.windMs).toFixed(1)} m/s ${compassPoint(weather.windDeg)}`
-    : 'wind —';
+    ? `WIND ${Number(weather.windMs).toFixed(1)} m/s ${compassPoint(weather.windDeg)}`
+    : 'WIND —';
 
   const infra = Array.isArray(s.infra) ? s.infra : [];
   const ic = infraCounts(infra);
   const infraLabel = infra.length
-    ? `infra nom ${ic.nominal} · watch ${ic.watch} · deg ${ic.degraded}`
-    : 'infra —';
+    ? `INFRA ${ic.nominal} nom / ${ic.watch} watch / ${ic.degraded} deg`
+    : 'INFRA —';
 
   const wos = Array.isArray(s.workOrders) ? s.workOrders : [];
   const wc = woCounts(wos);
   const woLabel = wos.length
-    ? `WO open ${wc.open} · wip ${wc.in_progress} · done ${wc.done}`
+    ? `WO ${wc.open} open / ${wc.in_progress} wip / ${wc.done} done`
     : 'WO —';
 
   const quakes = Array.isArray(s.quakes) ? s.quakes : [];
   const pulse = quakes.find((q) => q && q.pulse);
   let quakeLabel;
   if (pulse && Number.isFinite(Number(pulse.mag))) {
-    quakeLabel = `M${Number(pulse.mag).toFixed(1)} PULSE`;
+    quakeLabel = `SEISMIC M${Number(pulse.mag).toFixed(1)} PULSE`;
   } else if (Number.isFinite(catalog)) {
-    quakeLabel = `catalog ${catalog} · below gate`;
+    quakeLabel = `SEISMIC catalog ${catalog} · below gate`;
   } else if (quakes.length) {
-    quakeLabel = `catalog ${quakes.length} · below gate`;
+    quakeLabel = `SEISMIC catalog ${quakes.length} · below gate`;
   } else {
     // No fixture reached the feed: say so instead of claiming an empty sky.
-    quakeLabel = 'catalog — · feed offline';
+    quakeLabel = 'SEISMIC — · feed offline';
   }
 
   return {
@@ -180,11 +180,11 @@ export function mountTimeBar(root, { feed = null, registry = null, onState = nul
     rows.appendChild(node);
     return node;
   };
-  const weather = row('time-weather', 'weather —');
-  const wind = row('time-wind', 'wind —');
-  const infra = row('time-infra', 'infra —');
+  const weather = row('time-weather', 'TEMP — · RAIN —');
+  const wind = row('time-wind', 'WIND —');
+  const infra = row('time-infra', 'INFRA —');
   const wo = row('time-wo', 'WO —');
-  const quake = row('time-quake', 'catalog — · feed offline');
+  const quake = row('time-quake', 'SEISMIC — · feed offline');
 
   const assetRow = el('div', 'ops-hud__time-asset', '');
   assetRow.setAttribute('data-testid', 'time-asset');
