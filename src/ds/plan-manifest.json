@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T08:31:24.563Z",
+  "generated": "2026-12-07T08:48:11.170Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -21,6 +21,15 @@
     "2026-12-07_134600-changelog-ds-parity.md"
   ],
   "commits": [
+    {
+      "sha": "ec1ad38",
+      "full": "ec1ad38159ecdf6c8a380aa241ccf7079e2d1818",
+      "date": "2026-12-07",
+      "time": "14:02",
+      "subject": "docs(changelog): hide mistaken ds-parity plan card, keep commits linked [plan:2026-12-07_134600-changelog-ds-parity.md#phase-1]",
+      "plan": "2026-12-07_134600-changelog-ds-parity.md",
+      "anchor": "phase-1"
+    },
     {
       "sha": "02e1ff6",
       "full": "02e1ff698818260e0af28554a42007dd49b0ebdf",
@@ -7502,9 +7511,11 @@
     }
   ],
   "wip": [
-    ".hermes/plans/2026-12-07_134600-changelog-ds-parity.md",
     "package.json",
     "public/version.json",
-    "tests/deploy-stamp.test.js"
+    "src/ring2/overlays.js",
+    "src/ring2/terrain-shade.js",
+    "tests/deploy-stamp.test.js",
+    "tests/ring2-light.test.js"
   ]
 }
