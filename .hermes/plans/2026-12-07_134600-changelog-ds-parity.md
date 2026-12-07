@@ -31,7 +31,7 @@
 | 2 | Predev hook + build order spec | Parent-ready `package.json` lines reported (preflight → track → tokens → vite); no edit in this lane |
 | 3 | Anchor/cancelled/filter parity probe | `tests/changelog-parity.test.js` green: braced anchors, bare-collision guard, cancelled heads, section state |
 
-### Task 1: Preflight script adapted for safepipe
+### Task 1: Preflight script adapted for safepipe ✓ done 5003f0b
 
 **Objective:** Port `templates/preflight.mjs` to `scripts/preflight.mjs` with safepipe paths so lanes gate before dispatch.
 
@@ -64,7 +64,7 @@
 
 **Verify:** Parent confirms the lines land verbatim; `npm run predev` then `git status` shows no unexpected churn (timestamp-stable second run).
 
-### Task 3: Anchor/cancelled/filter parity probe
+### Task 3: Anchor/cancelled/filter parity probe ✓ done 5003f0b
 
 **Objective:** Pin the already-present parse behavior to the skill contracts so future edits cannot silently drift.
 
