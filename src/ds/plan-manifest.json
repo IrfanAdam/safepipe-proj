@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T14:41:18.345Z",
+  "generated": "2026-12-07T15:31:35.625Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -21,6 +21,15 @@
     "2026-12-07_134600-changelog-ds-parity.md"
   ],
   "commits": [
+    {
+      "sha": "735061c",
+      "full": "735061ce982a05fdeea3d27e05f6102ce74631a6",
+      "date": "2026-12-07",
+      "time": "20:11",
+      "subject": "fix(sim): drape modeled subsidence field to terrain [plan:2026-10-13_233337-ops3d-twin-work.md#phase-04]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-04"
+    },
     {
       "sha": "0667d9d",
       "full": "0667d9dd7a4c293c05f72e55a21994f0236fa555",
@@ -7693,9 +7702,7 @@
   "wip": [
     "package.json",
     "public/version.json",
-    "src/ring2/sim/field-mesh.js",
-    "src/ring2/sim/mount.js",
-    "tests/deploy-stamp.test.js",
-    "tests/ring2-sim-field-visible.test.js"
+    "src/ring2/ops/ops.css",
+    "tests/deploy-stamp.test.js"
   ]
 }

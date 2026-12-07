@@ -417,7 +417,7 @@ body.twin-open .ops-map-layer {
   pointer-events: none;
 }
 
-.ops-map-markers { position: absolute; inset: 0; }
+.ops-map-markers { position: absolute; inset: 0; pointer-events: none; }
 
 .ops-map-mark {
   position: absolute;
