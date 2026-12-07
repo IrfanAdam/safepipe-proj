@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T11:10:47.786Z",
+  "generated": "2026-12-07T11:26:20.539Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -21,6 +21,15 @@
     "2026-12-07_134600-changelog-ds-parity.md"
   ],
   "commits": [
+    {
+      "sha": "2dfb8ff",
+      "full": "2dfb8ff6f4a86540f206d2d5b83414e3971aabf9",
+      "date": "2026-12-07",
+      "time": "16:41",
+      "subject": "test(twin): headless evidence harness [plan:2026-10-13_233337-ops3d-twin-work.md#phase-05]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-05"
+    },
     {
       "sha": "50ba543",
       "full": "50ba5432129d85bba439843c52d6b7a6e840e812",
@@ -7567,7 +7576,6 @@
   "wip": [
     "package.json",
     "public/version.json",
-    "scripts/capture-twin-evidence.mjs",
     "tests/deploy-stamp.test.js"
   ]
 }
