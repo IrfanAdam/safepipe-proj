@@ -1,14 +1,16 @@
 /* src/ring2/sim/sim.css — Phase 04 simulation panel + SIMULATED watermark.
- * Token-only palette (--ops-* / --sp-*). The panel sits bottom-left, clear of
- * the sector block (top-left), compass (top-right), time bar (top-centre) and
- * the mix slider (bottom-right). The watermark is a fixed top-centre stamp,
- * pointer-events:none, so it survives every sim-time capture.
+ * Token-only palette (--ops-* / --sp-*). The panel sits bottom-right, docked
+ * above the mix slider (whose top edge is 102px off the viewport bottom), so
+ * it never covers the asset panel/inspector (bottom-left), the sector block
+ * (top-left), the time bar (top-centre) or the view cluster. The watermark is
+ * a bottom-centre stamp above the scale bar, pointer-events:none, clear of
+ * the compass so the N marker stays readable in every sim-time capture.
  */
 
 .ring2-sim {
   position: absolute;
-  left: var(--ops-inset);
-  bottom: 64px;
+  right: var(--ops-inset);
+  bottom: calc(102px + var(--ops-pad-y));
   width: min(230px, calc(100% - 24px));
   box-sizing: border-box;
   display: flex;
@@ -84,10 +86,12 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
 }
 
 .ring2-sim__seed {
   flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -98,7 +102,8 @@
 }
 
 .ring2-sim__seed-input {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  width: 0;
   min-width: 0;
   background: var(--ops-panel);
   border: 1px solid var(--ops-border);
@@ -156,7 +161,7 @@
 
 .ring2-sim__watermark {
   position: absolute;
-  top: 12px;
+  bottom: 64px;
   left: 50%;
   transform: translateX(-50%);
   z-index: calc(var(--ops-z-hud) + 2);
