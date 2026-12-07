@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T15:46:17.499Z",
+  "generated": "2026-12-07T15:47:19.883Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -21,6 +21,15 @@
     "2026-12-07_134600-changelog-ds-parity.md"
   ],
   "commits": [
+    {
+      "sha": "94957ed",
+      "full": "94957ed58a40ca9e551295ddd2bee66c932a5548",
+      "date": "2026-12-07",
+      "time": "21:01",
+      "subject": "fix(sim): minimised sim panel by default [#phase-04] [plan:2026-10-13_233337-ops3d-twin-work.md#phase-04]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-04"
+    },
     {
       "sha": "2bdcf10",
       "full": "2bdcf10432382e9513f572970f268e6b4cd4081c",
@@ -7718,10 +7727,21 @@
     }
   ],
   "wip": [
+    "package.json",
     "public/version.json",
     "scripts/panels-probe.mjs",
-    "src/ring2/sim/hud-sim.js",
-    "src/ring2/sim/sim.css",
-    "tests/ring2-sim-panel-min.test.js"
+    "src/map/main.js",
+    "src/map/ops-markers.js",
+    "src/ring2/main.js",
+    "src/ring2/ops/crews.js",
+    "src/ring2/ops/ops-panel.js",
+    "src/ring2/ops/ops.css",
+    "src/ring2/ops/twin-layer.js",
+    "src/ring2/ops/workorders.js",
+    "tests/deploy-stamp.test.js",
+    "tests/helpers/panel-fake-dom.mjs",
+    "tests/ring2-ops-panels-min.test.js",
+    "tests/ring2-ops.test.js",
+    "tests/map-ops-markers.test.js"
   ]
 }

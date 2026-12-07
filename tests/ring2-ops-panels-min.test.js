@@ -57,15 +57,16 @@ test('OPS panel defaults to a header-only collapsed state', () => {
   assert.equal(toggle.attributes['aria-expanded'], 'false');
   assert.match(toggle.attributes['aria-label'], /^Expand/);
 
-  // Discoverable while minimised: count badge + TRAILS control stay in the head.
+  // Discoverable while minimised: the count badge stays in the head.
   const count = find(root, byTestId('ops-wo-count'));
   assert.ok(count, 'count badge in the collapsed header');
   assert.equal(count.textContent, '16');
   assert.match(count.title, /16 work orders/);
   assert.match(count.title, /3 field crews/);
-  const trails = find(root, byTestId('ops-trails-toggle'));
-  assert.ok(trails, 'trails control stays reachable');
-  assert.equal(trails.textContent, 'TRAILS ON');
+  // Crew routes were removed from the product: no TRAILS toggle may return.
+  assert.equal(find(root, byTestId('ops-trails-toggle')), null, 'no trails control');
+  assert.equal(findAll(root, (n) => /TRAILS|CREW TRACK/i.test(String(n.textContent ?? ''))).length, 0,
+    'no route-toggle copy in the collapsed header');
 
   // The body is fully built but hidden by the collapsed attribute rule.
   assert.ok(panel.els.body, 'body wrapper exists');
@@ -75,18 +76,13 @@ test('OPS panel defaults to a header-only collapsed state', () => {
   panel.dispose();
 });
 
-test('OPS expand restores the identical body and TRAILS still toggles when collapsed', () => {
-  const calls = [];
-  const { root, panel } = mountOps({ onTrails: (on) => calls.push(on) });
+test('OPS expand restores the identical body and hides nothing but __body', () => {
+  const { root, panel } = mountOps();
   const host = find(root, byTestId('ops-panel'));
   const bodyBefore = panel.els.body.children.slice();
 
-  // Trails works from the collapsed header (it never lived in the body).
-  find(root, byTestId('ops-trails-toggle')).click();
-  assert.deepEqual(calls, [false]);
-  assert.equal(find(root, byTestId('ops-trails-toggle')).textContent, 'TRAILS OFF');
-  find(root, byTestId('ops-trails-toggle')).click();
-  assert.deepEqual(calls, [false, true]);
+  // Nothing in the head mutates panel state except the expand toggle.
+  assert.equal(find(root, byTestId('ops-trails-toggle')), null, 'no trails toggle in the head');
 
   find(root, byTestId('ops-panel-toggle')).click();
   assert.equal(host.dataset.collapsed, 'false');

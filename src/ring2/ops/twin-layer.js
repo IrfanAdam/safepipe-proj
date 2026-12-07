@@ -1,11 +1,13 @@
 // src/ring2/ops/twin-layer.js — spatial ops overlay for the shipped Ring-2 twin.
 //
-// Task 24 (markers), 27 (WO markers + trails), 28 (crews). One DOM layer above
-// the twin canvas and below the HUD:
+// Task 24 (markers), 27 (WO markers), 28 (crews). One DOM layer above the twin
+// canvas and below the HUD:
 //
 //   .ops-twin-layer
-//     <canvas class="ops-trails">          modelled crew routes
 //     .ops-twin-markers                    facility / WO / crew buttons
+//
+// No canvas, no route lines: crew dots sit at the WO station of their last
+// ping, because personnel do not walk straight station-to-station diagonals.
 //
 // Every anchor is projected from the twin camera each frame, so the markers
 // stay glued to the facility while the SAT<->TWIN mix slides (the mix changes
@@ -20,8 +22,8 @@
 
 import * as THREE from 'three';
 import { OPS_MARKERS, OPS_MARKER_TYPES, markerAnchors } from './markers.js';
-import { CREWS, allCrewStates, routeGeometry, formatPingAge } from './crews.js';
-import { trailForRoute, woStatusAtDay, woLabel } from './workorders.js';
+import { CREWS, allCrewStates, formatPingAge } from './crews.js';
+import { routeStations, woStatusAtDay, woLabel } from './workorders.js';
 
 const el = (tag, className, text) => {
   const node = document.createElement(tag);
@@ -29,17 +31,6 @@ const el = (tag, className, text) => {
   if (text !== undefined) node.textContent = text;
   return node;
 };
-
-const isFiniteNum = (v) => Number.isFinite(Number(v));
-
-/** CSS token read from the layer's inherited custom properties. */
-function token(node, name) {
-  try {
-    return getComputedStyle(node).getPropertyValue(name).trim();
-  } catch {
-    return '';
-  }
-}
 
 /**
  * @param {object} opts
@@ -67,10 +58,7 @@ export function createTwinOpsLayer({
 
   const layer = el('div', 'ops-twin-layer');
   layer.setAttribute('data-testid', 'ops-twin-layer');
-  const canvas = el('canvas', 'ops-trails');
-  canvas.setAttribute('aria-hidden', 'true');
   const markersEl = el('div', 'ops-twin-markers');
-  layer.appendChild(canvas);
   layer.appendChild(markersEl);
   container.appendChild(layer);
 
@@ -79,12 +67,11 @@ export function createTwinOpsLayer({
   const woMarkerEls = new Map();
   const facilityEls = new Map();
   const crewEls = new Map();
-  const crewGeometries = {};
+  const crewStations = {};
   const lastPos = new Map();
   let selectedAsset = null;
   let selectedWo = null;
   let day = 30;
-  let trailsOn = true;
   let disposed = false;
   let crewStates = [];
 
@@ -121,7 +108,7 @@ export function createTwinOpsLayer({
   }
 
   // ---- work-order markers -------------------------------------------------
-  for (const wo of trailAllAnchors()) {
+  for (const wo of routeStationAnchors()) {
     const btn = el('button', 'ops-mark ops-mark--wo');
     btn.type = 'button';
     btn.dataset.testid = 'ops-wo-marker';
@@ -139,21 +126,21 @@ export function createTwinOpsLayer({
     woMarkerEls.set(wo.id, btn);
   }
 
-  function trailAllAnchors() {
+  function routeStationAnchors() {
     const seen = new Map();
     const all = [];
     for (const crew of CREWS) {
-      let anchors;
+      let stations;
       try {
-        anchors = trailForRoute(registry, crew.route);
+        stations = routeStations(registry, crew.route);
       } catch {
-        anchors = [];
+        stations = [];
       }
-      crewGeometries[crew.id] = anchors.length >= 2 ? routeGeometry(anchors) : null;
-      for (const anchor of anchors) {
-        if (!seen.has(anchor.id)) {
-          seen.set(anchor.id, true);
-          all.push(anchor);
+      crewStations[crew.id] = stations;
+      for (const station of stations) {
+        if (!seen.has(station.id)) {
+          seen.set(station.id, true);
+          all.push(station);
         }
       }
     }
@@ -191,12 +178,6 @@ export function createTwinOpsLayer({
     viewport.height = Math.max(1, Math.round(rect.height));
     viewport.left = rect.left;
     viewport.top = rect.top;
-    if (canvas.width !== viewport.width || canvas.height !== viewport.height) {
-      canvas.width = viewport.width;
-      canvas.height = viewport.height;
-      canvas.style.width = `${viewport.width}px`;
-      canvas.style.height = `${viewport.height}px`;
-    }
   }
 
   /** Project a world point to CSS px inside the layer. */
@@ -223,36 +204,9 @@ export function createTwinOpsLayer({
     return p;
   }
 
-  function drawTrails() {
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.clearRect(0, 0, viewport.width, viewport.height);
-    if (!trailsOn) return;
-    const ink = token(layer, '--ops-amber-watch') || token(layer, '--ops-amber');
-    const live = token(layer, '--ops-pale') || ink;
-    if (!ink) return;
-    ctx.lineWidth = 1;
-    for (const crew of CREWS) {
-      const geometry = crewGeometries[crew.id];
-      if (!geometry) continue;
-      ctx.beginPath();
-      geometry.anchors.forEach((anchor, i) => {
-        const p = project(anchor.x, yAt(anchor.x, anchor.z) + 1.2, anchor.z);
-        if (i === 0) ctx.moveTo(p.x, p.y);
-        else ctx.lineTo(p.x, p.y);
-      });
-      ctx.strokeStyle = crew.id === 'crew-a' ? live : ink;
-      ctx.globalAlpha = crew.id === 'crew-c' ? 0.35 : 0.7;
-      ctx.setLineDash(crew.id === 'crew-c' ? [3, 5] : []);
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-    ctx.setLineDash([]);
-  }
-
-  /** Recompute crew states (positions, heading, ping age) for `now`. */
+  /** Recompute crew states (station, heading, ping age) for `now`. */
   function refreshCrews(now = Date.now()) {
-    crewStates = allCrewStates(crewGeometries, now);
+    crewStates = allCrewStates(crewStations, now);
     for (const state of crewStates) {
       const node = crewEls.get(state.id);
       if (!node) continue;
@@ -261,7 +215,7 @@ export function createTwinOpsLayer({
       node.btn.dataset.testid = 'ops-crew-marker';
       node.arrow.style.transform = `rotate(${state.headingDeg.toFixed(1)}deg)`;
       node.age.textContent = formatPingAge(state.pingAgeMs);
-      node.btn.title = `${state.label} · FIXTURE/MODELED · ${state.status} · ping ${formatPingAge(state.pingAgeMs)} · ${state.headingDeg.toFixed(0)}°`;
+      node.btn.title = `${state.label} · FIXTURE/MODELED · ${state.status} · at ${state.stationId ?? '—'} · ping ${formatPingAge(state.pingAgeMs)} · ${state.headingDeg.toFixed(0)}°`;
     }
     return crewStates;
   }
@@ -292,7 +246,7 @@ export function createTwinOpsLayer({
     woAnchorCacheValue = new Map();
     for (const crew of CREWS) {
       try {
-        for (const anchor of trailForRoute(registry, crew.route)) woAnchorCacheValue.set(anchor.id, anchor);
+        for (const anchor of routeStations(registry, crew.route)) woAnchorCacheValue.set(anchor.id, anchor);
       } catch { /* a bad fixture route is reported by tests, not the frame */ }
     }
     return woAnchorCacheValue;
@@ -317,7 +271,6 @@ export function createTwinOpsLayer({
     updateWorkOrders();
     refreshCrews(Date.now());
     updateCrewMarkers();
-    drawTrails();
     return true;
   }
 
@@ -353,12 +306,6 @@ export function createTwinOpsLayer({
     return day;
   }
 
-  function setTrails(on) {
-    trailsOn = !!on;
-    drawTrails();
-    return trailsOn;
-  }
-
   /** Selected/focused anchor error in CSS px after the current camera pose. */
   function measureAnchor(record, lift = 0) {
     if (!record) return null;
@@ -390,7 +337,6 @@ export function createTwinOpsLayer({
       facilities: facilities.length,
       workOrders: woMarkerEls.size,
       crews: crewEls.size,
-      trails: trailsOn,
       selectedAsset,
       selectedWo,
       day,
@@ -408,7 +354,6 @@ export function createTwinOpsLayer({
     refreshCrews,
     setSelected,
     setDay,
-    setTrails,
     setCrewFocus,
     measureAnchor,
     screenPositions,

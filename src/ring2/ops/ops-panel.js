@@ -4,7 +4,7 @@
 // fixtures (never "items"), each row keyed to its real asset, plus the three
 // modelled crews with a live ping age. Clicking a row selects its asset and
 // focuses it (the same round-trip the marker takes); clicking a crew marks the
-// crew and its route.
+// crew (its dot on the map is the only spatial claim).
 //
 // Styling is token-only (ops.css -> --ops-*). Pure formatting lives in
 // ops/workorders.js + ops/crews.js so node can pin it without a DOM.
@@ -34,14 +34,12 @@ const STATUS_LABEL = Object.freeze({
  * @param {object} opts.registry
  * @param {(wo:object, record:object)=>void} [opts.onWorkOrder]
  * @param {(crew:object)=>void} [opts.onCrew]
- * @param {(on:boolean)=>void} [opts.onTrails]
  * @param {()=>Array<object>} [opts.getCrewStates]
  */
 export function mountOpsPanel(root, {
   registry = null,
   onWorkOrder = null,
   onCrew = null,
-  onTrails = null,
   getCrewStates = null,
 } = {}) {
   if (!root) throw new Error('mountOpsPanel: root element required');
@@ -52,15 +50,12 @@ export function mountOpsPanel(root, {
   const head = el('div', 'ops-panel__head');
   head.appendChild(el('span', 'ops-panel__title', 'OPS · WORK ORDERS'));
   // Collapsed state must still answer "how much is in here?": the badge is
-  // the WO count, its tooltip carries the crew count, and TRAILS stays live.
+  // the WO count and its tooltip carries the crew count. No route-line toggle
+  // lives here any more — the map draws no crew routes to switch off.
   const count = el('span', 'ops-panel__count', String(WO_META.count));
   count.setAttribute('data-testid', 'ops-wo-count');
   count.title = `${WO_META.count} work orders · ${CREWS.length} field crews`;
   head.appendChild(count);
-  const trailsBtn = el('button', 'ops-panel__trails', 'TRAILS ON');
-  trailsBtn.type = 'button';
-  trailsBtn.setAttribute('data-testid', 'ops-trails-toggle');
-  head.appendChild(trailsBtn);
   const toggle = el('button', 'ops-panel__toggle', '+');
   toggle.type = 'button';
   toggle.setAttribute('data-testid', 'ops-panel-toggle');
@@ -109,7 +104,6 @@ export function mountOpsPanel(root, {
   let day = WO_META.windowDays;
   let selected = { asset: null, wo: null };
   let rows = woRows(day);
-  let trailsOn = true;
   const rowEls = new Map();
   const crewEls = new Map();
 
@@ -252,15 +246,6 @@ export function mountOpsPanel(root, {
     return states;
   }
 
-  function onTrailsClick() {
-    trailsOn = !trailsOn;
-    trailsBtn.textContent = trailsOn ? 'TRAILS ON' : 'TRAILS OFF';
-    trailsBtn.dataset.on = trailsOn ? 'true' : 'false';
-    try { onTrails?.(trailsOn); } catch { /* toggle is best-effort */ }
-  }
-
-  trailsBtn.addEventListener('click', onTrailsClick);
-
   renderRows();
   renderCrews();
 
@@ -279,7 +264,7 @@ export function mountOpsPanel(root, {
     setCrewStates,
     setCollapsed,
     isCollapsed: () => collapsed,
-    els: { panel, head, body, list, crewList, trailsBtn, note, toggle, count },
+    els: { panel, head, body, list, crewList, note, toggle, count },
     dispose() {
       clearInterval(timer);
       panel.remove();

@@ -4,9 +4,11 @@
 //   - v1 markers resolve only through registry keys (no invented coordinates)
 //   - twin URL carries the selected asset/WO and parses back
 //   - FOCUS projects the anchor < 5 px at NEAR for every facility class
-//   - all 16 WO fixtures resolve and each crew trail covers its route
+//   - all 16 WO fixtures resolve and each crew route covers its stations
 //   - selection state survives a storage round-trip
-//   - crews move, keep a compass heading and age their pings (one is stale)
+//   - crews hold a station, keep a compass heading and age their pings
+//   - no route/trail geometry exists anywhere: no canvas, no 2d context calls,
+//     no TRAILS control — crew dots are the only spatial claim
 //   - pure modules stay DOM/three-free
 //
 // [plan:2026-10-13_233337-ops3d-twin-work.md#phase-05]
@@ -26,12 +28,12 @@ import {
   markerAnchors, markerForKey, markerSetStats,
 } from '../src/ring2/ops/markers.js';
 import {
-  WO_FIXTURES, WO_META, woAnchors, trailForRoute, woRows,
+  WO_FIXTURES, WO_META, woAnchors, routeStations, woRows,
   woStatusAtDay, workOrderById,
 } from '../src/ring2/ops/workorders.js';
 import {
   CREWS, CREW_SEED, CREW_STALE_AFTER_MS, allCrewStates, crewPingAt,
-  crewStateAt, headingFor, formatPingAge, routeGeometry,
+  crewStateAt, crewPositionAt, headingFor, formatPingAge,
 } from '../src/ring2/ops/crews.js';
 import { focusPoseFor, focusErrorPx, FOCUS_TOLERANCE_PX, spanOf } from '../src/ring2/ops/focus.js';
 import {
@@ -200,7 +202,7 @@ test('FOCUS range respects the orbit floor and the record size', () => {
   assert.equal(focusPoseFor({ x: NaN, z: 0 }), null);
 });
 
-/* ---------------- Task 27: WO spatial + trails ---------------- */
+/* ---------------- Task 27: WO spatial stations (no route lines) ---------- */
 
 test('all 16 WO fixtures resolve to real asset anchors', () => {
   assert.equal(WO_FIXTURES.length, 16);
@@ -221,21 +223,34 @@ test('all 16 WO fixtures resolve to real asset anchors', () => {
   assert.equal(workOrderById('nope'), null);
 });
 
-test('crew trails cover every fixture exactly once', () => {
+test('crew routes resolve to stations and cover every fixture exactly once', () => {
   const ids = [];
   for (const crew of CREWS) {
-    const anchors = trailForRoute(registry, crew.route);
-    assert.ok(anchors.length >= 2, `${crew.id}: trail`);
-    for (let i = 1; i < anchors.length; i++) {
-      assert.ok(Math.hypot(anchors[i].x - anchors[i - 1].x, anchors[i].z - anchors[i - 1].z) > 0,
-        `${crew.id}: non-zero leg`);
+    const stations = routeStations(registry, crew.route);
+    assert.ok(stations.length >= 2, `${crew.id}: stations`);
+    for (const station of stations) {
+      // A station is a POINT (its WO anchor) — no legs, bearings or segments.
+      assert.ok(Number.isFinite(station.x) && Number.isFinite(station.z), `${crew.id}: x/z`);
+      assert.equal(typeof station.id, 'string');
+      assert.equal(station.segments, undefined, `${crew.id}: no segment list on a station`);
+      assert.equal(station.legs, undefined, `${crew.id}: no leg list on a station`);
     }
-    ids.push(...anchors.map((a) => a.id));
+    ids.push(...stations.map((a) => a.id));
   }
   assert.equal(ids.length, 16);
   assert.equal(new Set(ids).size, 16);
   assert.deepEqual(ids.slice().sort(), WO_FIXTURES.map((wo) => wo.id).sort());
-  assert.throws(() => trailForRoute(registry, ['wo-99-999']), /unknown work-order id/);
+  assert.throws(() => routeStations(registry, ['wo-99-999']), /unknown work-order id/);
+});
+
+test('route geometry is gone from the pure ops modules', async () => {
+  const crews = await import('../src/ring2/ops/crews.js');
+  const workorders = await import('../src/ring2/ops/workorders.js');
+  assert.equal(crews.routeGeometry, undefined, 'crews.js exports no routeGeometry');
+  assert.equal(workorders.trailForRoute, undefined, 'workorders.js exports no trailForRoute');
+  const crewSrc = readFileSync(new URL('../src/ring2/ops/crews.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(crewSrc, /trail/i, 'crews.js has no trail vocabulary');
+  assert.doesNotMatch(crewSrc, /routeGeometry/, 'crews.js has no route geometry');
 });
 
 test('WO rows change status as the 30-day window advances', () => {
@@ -297,13 +312,13 @@ test('state normalisation rejects non-registry keys', () => {
 
 /* ---------------- Task 28: crews ---------------- */
 
-test('crews are seeded, modelled and move deterministically', () => {
+test('crews are seeded, modelled and hold a WO station deterministically', () => {
   assert.equal(CREW_SEED, 0x5a17e05);
-  const geometries = Object.fromEntries(
-    CREWS.map((crew) => [crew.id, routeGeometry(trailForRoute(registry, crew.route))]),
+  const stationsByCrew = Object.fromEntries(
+    CREWS.map((crew) => [crew.id, routeStations(registry, crew.route)]),
   );
-  const a = allCrewStates(geometries, T0);
-  const b = allCrewStates(geometries, T0);
+  const a = allCrewStates(stationsByCrew, T0);
+  const b = allCrewStates(stationsByCrew, T0);
   assert.deepEqual(a, b, 'same t -> same state');
   assert.equal(a.length, 3);
   for (const state of a) {
@@ -315,18 +330,30 @@ test('crews are seeded, modelled and move deterministically', () => {
     assert.match(state.label, /^Crew [ABC]$/, 'no personal names');
   }
 
-  // crew-a is moving somewhere in the next minute; its position changes.
-  let moved = null;
-  for (let s = 0; s < 90; s++) {
-    const p1 = crewStateAt(CREWS[0], geometries[CREWS[0].id], T0 + s * 1000);
-    const p2 = crewStateAt(CREWS[0], geometries[CREWS[0].id], T0 + s * 1000 + 2000);
-    if (p1.moving && p2.moving && (p1.x !== p2.x || p1.z !== p2.z)) { moved = { p1, p2 }; break; }
+  // The dot is never between stations: at any sampled second it sits exactly
+  // on one of its own WO anchors (no interpolated diagonal position).
+  const crewA = CREWS[0];
+  const stations = stationsByCrew[crewA.id];
+  const onStation = (state) => stations.some((s) => s.x === state.x && s.z === state.z);
+  for (let s = 0; s < 600; s += 7) {
+    const state = crewStateAt(crewA, stations, T0 + s * 1000);
+    assert.equal(onStation(state), true, `t+${s}s: off-station position ${state.x},${state.z}`);
+    assert.equal(state.moving, false, 'a station ping never claims walking');
+    assert.ok(stations.some((st) => st.id === state.stationId), 'station id names a WO');
   }
-  assert.ok(moved, 'crew-a moves within 90 s');
-  assert.ok(Math.hypot(moved.p2.x - moved.p1.x, moved.p2.z - moved.p1.z) > 0.5, 'real displacement');
-  const expected = headingFor(moved.p2.x - moved.p1.x, moved.p2.z - moved.p1.z);
-  const delta = Math.abs(((moved.p2.headingDeg - expected + 540) % 360) - 180);
-  assert.ok(delta < 8, `heading ${moved.p2.headingDeg} vs travel ${expected}`);
+
+  // It does advance between stations over a rotation (6 x 45 s dwell).
+  const first = crewPositionAt(crewA, stations, T0);
+  let advanced = null;
+  for (let s = 0; s < 6 * 45; s += 5) {
+    const next = crewPositionAt(crewA, stations, T0 + s * 1000);
+    if (next.stationId !== first.stationId) { advanced = next; break; }
+  }
+  assert.ok(advanced, 'crew-a advances to another WO station within one rotation');
+  const from = stations.find((st) => st.id === first.stationId);
+  const expected = headingFor(advanced.x - from.x, advanced.z - from.z);
+  const delta = Math.abs(((advanced.headingDeg - expected + 540) % 360) - 180);
+  assert.ok(delta < 1, `heading ${advanced.headingDeg} vs arrival bearing ${expected}`);
 });
 
 test('ping age visibly ages and crew-c is stale at a glance', () => {
@@ -351,10 +378,10 @@ test('ping age visibly ages and crew-c is stale at a glance', () => {
   assert.equal(formatPingAge(12_000), '12s');
   assert.equal(formatPingAge(125_000), '2m 5s');
 
-  const geometries = Object.fromEntries(
-    CREWS.map((crew) => [crew.id, routeGeometry(trailForRoute(registry, crew.route))]),
+  const stationsByCrew = Object.fromEntries(
+    CREWS.map((crew) => [crew.id, routeStations(registry, crew.route)]),
   );
-  const states = allCrewStates(geometries, T0);
+  const states = allCrewStates(stationsByCrew, T0);
   assert.equal(states.find((s) => s.id === 'crew-c').status === 'stale' || states.find((s) => s.id === 'crew-c').status !== 'moving', true);
 });
 
@@ -366,6 +393,8 @@ test('ping age visibly ages and crew-c is stale at a glance', () => {
 // (setting 'transform')" inside update(), the frame aborted, and all three
 // `.ops-crew` markers stayed at transform:null (see the Gate-5 probe). This
 // mounts the real layer in a minimal DOM and pins the browser-visible result.
+
+const drawCalls = { contexts: 0, canvases: 0 };
 
 class FakeEl {
   constructor(tag) {
@@ -399,7 +428,7 @@ class FakeEl {
     const cls = sel.replace(/^\./, '');
     return fakeFind(this, (n) => n !== this && n.className.split(/\s+/).includes(cls));
   }
-  getContext() { return null; }
+  getContext() { drawCalls.contexts++; return null; }
   getBoundingClientRect() {
     return { left: 0, top: 0, right: 1440, bottom: 900, width: 1440, height: 900 };
   }
@@ -421,7 +450,10 @@ function fakeFindAll(root, pred, out = []) {
 }
 
 const fakeDoc = {
-  createElement: (tag) => new FakeEl(tag),
+  createElement: (tag) => {
+    if (String(tag).toLowerCase() === 'canvas') drawCalls.canvases++;
+    return new FakeEl(tag);
+  },
   addEventListener: () => {},
   removeEventListener: () => {},
   fullscreenElement: null,
@@ -508,6 +540,74 @@ test('stale crew-c paints data-stale + a STALE row, and keeps its position', asy
   assert.equal(staleRow.dataset.stale, 'true', 'crew row is flagged stale');
   assert.equal(fakeFind(staleRow, (n) => n.className === 'ops-crew-row__status').textContent, 'STALE');
   assert.equal(rows.filter((n) => n.dataset.stale === 'true').length, 1, 'only crew-c is stale');
+
+  panel.dispose();
+  layer.dispose();
+});
+
+/* ---------------- regression: crew routes are gone, dots remain --------- */
+
+test('no trail canvas, no route lines, no TRAILS control — crew dots survive', async () => {
+  drawCalls.contexts = 0;
+  drawCalls.canvases = 0;
+  const { createTwinOpsLayer } = await import('../src/ring2/ops/twin-layer.js');
+  const { mountOpsPanel } = await import('../src/ring2/ops/ops-panel.js');
+  const { container, camera } = twinLayerHarness();
+  const layer = createTwinOpsLayer({ container, camera, registry });
+  for (let i = 0; i < 4; i++) assert.equal(layer.update(), true);
+  layer.refreshCrews(T0);
+
+  // Zero pixels could ever come from a removed route path: no canvas element
+  // is created and no 2d context is requested, at mount or across frames.
+  const canvases = fakeFindAll(container, (n) => n.tagName === 'CANVAS');
+  assert.equal(canvases.length, 0, `no canvas in the twin ops layer: ${canvases.length}`);
+  assert.equal(fakeFindAll(container, (n) => /\bops-trails\b/.test(n.className)).length, 0);
+  assert.equal(drawCalls.canvases, 0, 'createElement("canvas") was never called');
+  assert.equal(drawCalls.contexts, 0, 'getContext("2d") was never called');
+
+  // The layer is markers only: one child wrapper above the buttons.
+  assert.equal(layer.el.children.length, 1, 'layer holds only .ops-twin-markers');
+  assert.equal(layer.el.children[0].className, 'ops-twin-markers');
+
+  // Crew dots + their short heading arrow are still mounted and placed.
+  const crews = fakeFindAll(container, (n) => n.className === 'ops-crew');
+  assert.equal(crews.length, 3, 'three crew dots remain');
+  const arrows = fakeFindAll(container, (n) => n.className === 'ops-crew__heading');
+  assert.equal(arrows.length, 3, 'three heading arrows remain');
+  for (const node of crews) {
+    assert.match(String(node.style.transform), /^translate3d\(/, 'crew dot is placed');
+    const arrow = fakeFind(node, (n) => n.className === 'ops-crew__heading');
+    assert.ok(arrow, `${node.dataset.crew}: heading arrow nested in the dot`);
+    assert.match(String(arrow.style.transform), /^rotate\(-?[\d.]+deg\)$/, 'heading arrow is rotated');
+  }
+
+  // Panel: no route toggle anywhere, and no copy naming one.
+  const root = new FakeEl('div');
+  const panel = mountOpsPanel(root, { registry, getCrewStates: () => layer.crewStates() });
+  panel.setCrewStates(layer.crewStates());
+  assert.equal(fakeFindAll(root, (n) => n.dataset.testid === 'ops-trails-toggle').length, 0,
+    'no ops-trails-toggle control');
+  const copy = fakeFindAll(root, () => true).map((n) => String(n.textContent ?? ''));
+  assert.equal(copy.some((t) => /TRAILS|CREW TRACK/i.test(t)), false,
+    `no route-toggle copy: ${copy.filter((t) => /TRAILS|CREW TRACK/i.test(t)).join(' | ')}`);
+  assert.equal(fakeFindAll(root, (n) => n.className === 'ops-crew-row').length, 3,
+    'crew rows still render');
+
+  // Source + stylesheet carry no trail path left to resurrect.
+  const sources = [
+    '../src/ring2/ops/twin-layer.js',
+    '../src/ring2/ops/ops-panel.js',
+    '../src/ring2/ops/crews.js',
+    '../src/ring2/ops/workorders.js',
+    '../src/map/ops-markers.js',
+    '../src/ring2/ops/ops.css',
+  ];
+  for (const rel of sources) {
+    const src = readFileSync(new URL(rel, import.meta.url), 'utf8');
+    assert.doesNotMatch(src, /trail|drawTrails|routeGeometry|geometries/i, `${rel}: no trail/geometry code`);
+  }
+  const opsCss = readFileSync(new URL('../src/ring2/ops/ops.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(opsCss, /ops-trails|ops-map-trails|ops-panel__trails/, 'no trail canvas/toggle selectors');
 
   panel.dispose();
   layer.dispose();

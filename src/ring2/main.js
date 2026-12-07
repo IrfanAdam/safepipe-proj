@@ -256,7 +256,7 @@ let assetRegistry = null;
 let assetPicker = null;
 let assetPanel = null;
 let assetHighlight = null;
-// Phase 05 ops layer: spatial markers/trails/crews + the WO/crew HUD list.
+// Phase 05 ops layer: spatial markers/crews + the WO/crew HUD list.
 let opsLayer = null;
 let opsPanel = null;
 let opsSelection = emptyOpsState();
@@ -663,9 +663,9 @@ async function initTwinUi() {
   }
 
   /* ---- Phase 05: spatial ops layer + WO/crew list -----------------------
-   * Markers/trails/crews project from the twin camera every frame; the list
-   * is the text side of the same fixtures. Both are additive: a failure here
-   * leaves the Phase 02/03 UI exactly as it was. */
+   * Markers/crews project from the twin camera every frame; the list is the
+   * text side of the same fixtures. Both are additive: a failure here leaves
+   * the Phase 02/03 UI exactly as it was. */
   if (registry) {
     try {
       opsLayer = createTwinOpsLayer({
@@ -687,7 +687,6 @@ async function initTwinUi() {
         registry,
         onWorkOrder: (wo, record) => selectWorkOrder(wo, record, { focus: true }),
         onCrew: (state) => selectCrew(state),
-        onTrails: (on) => opsLayer?.setTrails?.(on),
         getCrewStates: () => opsLayer?.crewStates?.() ?? [],
       });
     } catch (err) {
@@ -3048,7 +3047,6 @@ async function boot() {
       selectCrew: (id) => selectCrew(opsLayer?.crewStates?.().find((s) => s.id === id) ?? null),
       crews: () => opsLayer?.crewStates?.() ?? [],
       setDay: (day) => setTime(day),
-      setTrails: (on) => opsLayer?.setTrails?.(on),
       screenPositions: () => opsLayer?.screenPositions?.() ?? {},
       measureFocus: (key) => {
         const record = assetRegistry?.byKey?.get?.(key);
@@ -3936,7 +3934,7 @@ async function boot() {
       }
     } catch { /* ring never breaks the frame */ }
     twin.updateControls();
-    /* Phase 05: project the ops markers/trails/crews with the settled camera.
+    /* Phase 05: project the ops markers/crews with the settled camera.
      * Additive and guarded — the layer is null until registry boot finishes. */
     try { opsLayer?.update?.(); } catch { /* ops layer never breaks the frame */ }
     twinFrames++;

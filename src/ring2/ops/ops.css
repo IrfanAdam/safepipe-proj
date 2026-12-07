@@ -14,14 +14,6 @@
   overflow: hidden;
 }
 
-.ops-trails {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-
 .ops-twin-markers {
   position: absolute;
   inset: 0;
@@ -244,8 +236,8 @@
   gap: var(--sp-spacing-sm);
 }
 
-/* Collapsed header: one compact row — title (flex), count badge, TRAILS,
- * expand. Everything else lives in __body and is restored on expand. */
+/* Collapsed header: one compact row — title (flex), count badge, expand.
+ * Everything else lives in __body and is restored on expand. */
 .ops-panel[data-collapsed="true"] .ops-panel__body {
   display: none;
 }
@@ -298,22 +290,6 @@
   line-height: 1.35;
   letter-spacing: 0.05em;
   color: var(--ops-dim);
-}
-
-.ops-panel__trails {
-  flex: 0 0 auto;
-  padding: 3px 8px;
-  border: 1px solid var(--ops-border);
-  background: none;
-  color: var(--ops-ink);
-  font: inherit;
-  font-size: 9px;
-  letter-spacing: 0.08em;
-  cursor: pointer;
-}
-.ops-panel__trails[data-on="true"] {
-  border-color: var(--ops-amber-watch);
-  color: var(--ops-pale);
 }
 
 .ops-panel__body {
@@ -479,14 +455,6 @@ body.twin-open .ops-map-layer {
   /* The opaque #twin-overlay (z-index 50) covers the layer on its own; keep
    * the markers visible during the prewarm/loading fade so the dive reads. */
   transition: opacity 0.2s ease;
-}
-
-.ops-map-trails {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
 }
 
 .ops-map-markers { position: absolute; inset: 0; pointer-events: none; }

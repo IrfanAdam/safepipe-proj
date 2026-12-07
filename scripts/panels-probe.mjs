@@ -97,7 +97,6 @@ for (const [width, height] of VIEWPORTS) {
       },
       headerBadges: {
         opsCount: document.querySelector('[data-testid="ops-wo-count"]')?.textContent ?? null,
-        trails: document.querySelector('[data-testid="ops-trails-toggle"]')?.textContent ?? null,
         actionsCount: document.querySelector('[data-testid="ops-actions-count"]')?.textContent ?? null,
         simBadge: document.querySelector('[data-testid="sim-modeled"]')?.textContent ?? null,
         simVisible: !!document.querySelector('[data-testid="sim-modeled"]')?.offsetParent,

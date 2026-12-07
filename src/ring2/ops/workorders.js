@@ -2,9 +2,13 @@
 //
 // Task 27: every one of the 16 Phase 03 fixtures becomes a spatial marker at
 // its REAL asset anchor (resolved through the Phase 02 registry), and each
-// crew route becomes a modelled trail through the WO anchors it is scheduled
-// to touch. Nothing here fabricates a work order or a position: the fixture
-// list is the shipped one and the coordinates are registry x/z.
+// crew route becomes the ordered list of WO anchors it is scheduled to touch.
+// Nothing here fabricates a work order or a position: the fixture list is the
+// shipped one and the coordinates are registry x/z.
+//
+// The route list is STATIONS ONLY — the ops layer places crew dots at the WO
+// they last reported from. No path/line geometry is derived from it: people do
+// not walk perfect diagonals, so the UI never draws one.
 //
 // Status is derived from the fixture window (`openDay` / `dueDay` / `doneDay`)
 // for map-side use; the twin reuses the time feed's own WO rows so both sides
@@ -77,18 +81,19 @@ export function woAnchorMap(registry) {
 }
 
 /**
- * A crew's modelled trail: the anchors of its route in route order. Route ids
- * that are not fixtures throw (same honesty rule as woAnchors).
+ * A crew's route as resolved stations, in route order. Route ids that are not
+ * fixtures throw (same honesty rule as woAnchors). Positions only — no legs,
+ * segments or bearings are derived here.
  *
  * @param {object} registry
  * @param {string[]} routeIds
  * @returns {Array<object>} resolved anchors
  */
-export function trailForRoute(registry, routeIds) {
+export function routeStations(registry, routeIds) {
   const map = woAnchorMap(registry);
   return (routeIds ?? []).map((id) => {
     const anchor = map.get(id);
-    if (!anchor) throw new Error(`trailForRoute: unknown work-order id "${id}"`);
+    if (!anchor) throw new Error(`routeStations: unknown work-order id "${id}"`);
     return anchor;
   });
 }

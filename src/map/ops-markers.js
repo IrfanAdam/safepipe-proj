@@ -3,8 +3,11 @@
 // The country/hotspot map gets the same real anchors the twin carries:
 //   - v1 facility markers (registry keys -> lat/lon)
 //   - the 16 deterministic WO fixtures (their real asset anchors)
-//   - three modelled crews (seeded fixture positions, heading, ping age)
-//   - modelled crew trails drawn on a 2D canvas above the MapLibre canvas
+//   - three modelled crews (seeded station, heading, ping age)
+//
+// Crews are dots at the WO they last checked in from. There is deliberately no
+// route line drawn between work orders — real crews do not walk straight
+// station-to-station diagonals, so the map never implies one.
 //
 // Positions come from `map.project()` each move, so the layer follows pan,
 // zoom and pitch without adding a style layer or touching the journey camera.
@@ -16,7 +19,7 @@
 import '../ring2/ops/ops.css';
 import { OPS_MARKERS, OPS_MARKER_TYPES, markerAnchors } from '../ring2/ops/markers.js';
 import { WORK_ORDERS } from '../ring2/time/work-orders.js';
-import { crewStateAt, routeGeometry, CREWS, formatPingAge } from '../ring2/ops/crews.js';
+import { crewStateAt, CREWS, formatPingAge } from '../ring2/ops/crews.js';
 import { worldToGeo } from '../ring2/site.js';
 import { woStatusAtDay, woLabel } from '../ring2/ops/workorders.js';
 import { readOpsState, writeOpsState } from '../ring2/ops/state.js';
@@ -28,14 +31,6 @@ const el = (tag, className, text) => {
   if (text !== undefined) node.textContent = text;
   return node;
 };
-
-function token(node, name) {
-  try {
-    return getComputedStyle(node).getPropertyValue(name).trim();
-  } catch {
-    return '';
-  }
-}
 
 /**
  * @param {object} opts
@@ -60,10 +55,7 @@ export function createMapOpsLayer({
 
   const layer = el('div', 'ops-map-layer');
   layer.setAttribute('data-testid', 'ops-map-layer');
-  const canvas = el('canvas', 'ops-map-trails');
-  canvas.setAttribute('aria-hidden', 'true');
   const markersEl = el('div', 'ops-map-markers');
-  layer.appendChild(canvas);
   layer.appendChild(markersEl);
   root.appendChild(layer);
 
@@ -107,7 +99,7 @@ export function createMapOpsLayer({
   const facilityEls = new Map();
   const woEls = new Map();
   const crewEls = new Map();
-  const geometries = {};
+  const crewStations = {};
   let current = null;
   let selected = { asset: state.asset, wo: state.wo };
   let crewStates = [];
@@ -136,7 +128,7 @@ export function createMapOpsLayer({
   }
 
   for (const crew of CREWS) {
-    let anchors;
+    let anchors = [];
     try {
       anchors = crew.route.map((id) => {
         const wo = WORK_ORDERS.find((w) => w.id === id);
@@ -144,10 +136,10 @@ export function createMapOpsLayer({
         if (!record) throw new Error(`unknown route asset for ${id}`);
         return { id, x: record.x, z: record.z, lat: record.lat, lon: record.lon, record, wo };
       });
-      geometries[crew.id] = routeGeometry(anchors);
     } catch {
-      geometries[crew.id] = null;
+      anchors = [];
     }
+    crewStations[crew.id] = anchors;
     for (const anchor of anchors) {
       if (woAnchors.has(anchor.id)) continue;
       woAnchors.set(anchor.id, anchor);
@@ -199,12 +191,6 @@ export function createMapOpsLayer({
     rectCache.height = Math.max(1, Math.round(rect.height));
     rectCache.left = rect.left;
     rectCache.top = rect.top;
-    if (canvas.width !== rectCache.width || canvas.height !== rectCache.height) {
-      canvas.width = rectCache.width;
-      canvas.height = rectCache.height;
-      canvas.style.width = `${rectCache.width}px`;
-      canvas.style.height = `${rectCache.height}px`;
-    }
   }
 
   function project(lat, lon) {
@@ -225,9 +211,9 @@ export function createMapOpsLayer({
 
   function refreshCrews(now = Date.now()) {
     crewStates = CREWS.map((crew) => {
-      const geometry = geometries[crew.id];
-      if (!geometry) return null;
-      return crewStateAt(crew, geometry, now);
+      const stations = crewStations[crew.id];
+      if (!Array.isArray(stations) || stations.length === 0) return null;
+      return crewStateAt(crew, stations, now);
     }).filter(Boolean);
     for (const stateRow of crewStates) {
       const node = crewEls.get(stateRow.id);
@@ -235,44 +221,9 @@ export function createMapOpsLayer({
       node.dataset.stale = stateRow.stale ? 'true' : 'false';
       const geo = worldToGeo(stateRow.x, stateRow.z);
       place(node, geo.lat, geo.lon);
-      node.title = `${stateRow.label} · FIXTURE/MODELED · ${stateRow.status} · ping ${formatPingAge(stateRow.pingAgeMs)} · ${stateRow.headingDeg.toFixed(0)}°`;
+      node.title = `${stateRow.label} · FIXTURE/MODELED · ${stateRow.status} · at ${stateRow.stationId} · ping ${formatPingAge(stateRow.pingAgeMs)} · ${stateRow.headingDeg.toFixed(0)}°`;
     }
     return crewStates;
-  }
-
-  function drawTrails() {
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.clearRect(0, 0, rectCache.width, rectCache.height);
-    const ink = token(layer, '--ops-amber-watch') || token(layer, '--ops-amber');
-    if (!ink) return;
-    const casing = token(layer, '--ops-panel-deep');
-    for (const crew of CREWS) {
-      const geometry = geometries[crew.id];
-      if (!geometry) continue;
-      ctx.beginPath();
-      geometry.anchors.forEach((anchor, i) => {
-        const p = project(anchor.lat, anchor.lon);
-        if (i === 0) ctx.moveTo(p.x, p.y);
-        else ctx.lineTo(p.x, p.y);
-      });
-      // Two-pass stroke: a dark casing under the amber keeps the route legible
-      // over bright sand / water instead of vanishing into the imagery.
-      if (casing) {
-        ctx.strokeStyle = casing;
-        ctx.globalAlpha = 0.55;
-        ctx.lineWidth = 3.5;
-        ctx.setLineDash([]);
-        ctx.stroke();
-      }
-      ctx.strokeStyle = ink;
-      ctx.globalAlpha = crew.id === 'crew-c' ? 0.55 : 0.9;
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash(crew.id === 'crew-c' ? [3, 5] : []);
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-    ctx.setLineDash([]);
   }
 
   function update() {
@@ -293,7 +244,6 @@ export function createMapOpsLayer({
     for (const [key, node] of facilityEls) {
       node.dataset.selected = key === selected.asset ? 'true' : 'false';
     }
-    drawTrails();
     return true;
   }
 
@@ -365,7 +315,7 @@ export function createMapOpsLayer({
     readWo.textContent = wo ? `${wo.id} · ${wo.title} (${woStatusAtDay(wo, 30).toUpperCase()})` : '—';
     const crew = current.crew;
     readCrew.textContent = crew
-      ? `${crew.label} · ${String(crew.status).toUpperCase()} · ping ${formatPingAge(crew.pingAgeMs)} · hdg ${Math.round(crew.headingDeg)}°`
+      ? `${crew.label} · ${String(crew.status).toUpperCase()} · at ${crew.stationId ?? '—'} · ping ${formatPingAge(crew.pingAgeMs)} · hdg ${Math.round(crew.headingDeg)}°`
       : '—';
     openBtn.disabled = !current.asset;
     openBtn.style.opacity = current.asset ? '1' : '0.4';

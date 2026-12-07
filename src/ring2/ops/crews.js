@@ -1,11 +1,12 @@
 // src/ring2/ops/crews.js — modelled field crews (fixture, not real people).
 //
-// Task 28. Three clearly-labelled crews walk the modelled WO trails derived
-// from the 16 deterministic fixtures. There is NO personal data here: ids are
-// crew-a/b/c, names are "Crew A/B/C", and every row says FIXTURE / MODELED.
-// Motion is a deterministic function of (seed, clock): the same seed and the
-// same millisecond produce the same position, heading and ping age on the map
-// and in the twin.
+// Task 28. Three clearly-labelled crews check in at the 16 deterministic WO
+// fixtures. There is NO personal data here: ids are crew-a/b/c, names are
+// "Crew A/B/C", and every row says FIXTURE / MODELED. A crew dot sits at the
+// work order of its last reported ping — never on a drawn route: the ops layer
+// draws no station-to-station line, because people do not walk perfect
+// diagonals. The same seed and the same millisecond produce the same station,
+// heading and ping age on the map and in the twin.
 //
 // Ping model: a crew posts a position ping every `pingEveryMs`. The age of
 // that ping is `now - lastPing`, so it visibly ages between pings; a crew is
@@ -77,86 +78,34 @@ export const CREW_JITTER = Object.freeze((() => {
 
 const D2R = Math.PI / 180;
 
-/** Route geometry from registry-resolved anchors. */
-export function routeGeometry(anchors) {
-  if (!Array.isArray(anchors) || anchors.length < 2) {
-    throw new Error('routeGeometry: at least two anchors required');
-  }
-  const segments = [];
-  let total = 0;
-  const legs = [];
-  for (let i = 1; i < anchors.length; i++) {
-    const a = anchors[i - 1];
-    const b = anchors[i];
-    const dx = b.x - a.x;
-    const dz = b.z - a.z;
-    const len = Math.hypot(dx, dz);
-    if (len < 1e-6) continue;
-    segments.push({ a, b, dx, dz, len, start: total });
-    legs.push({ kind: 'move', len, index: i - 1 });
-    total += len;
-  }
-  if (!segments.length) throw new Error('routeGeometry: zero-length route');
-  return { anchors, segments, total, legs };
-}
-
 /**
- * Position at time t (epoch ms). Cycle = walking time + a dwell at each WO.
- * Returns { x, z, moving, headingDeg, legIndex, progress }.
+ * Station at time t (epoch ms). A crew holds the WO station of its last
+ * check-in and moves to the next station only on the dwell boundary; there is
+ * no interpolated path between stations, so no diagonal is ever implied.
+ * Returns { x, z, moving, headingDeg, legIndex, progress, stationId }.
  */
-export function crewPositionAt(crew, geometry, tMs) {
-  if (!crew || !geometry) throw new Error('crewPositionAt: crew + geometry required');
-  const jitter = CREW_JITTER[crew.id] ?? { phaseMs: 0, speedScale: 1 };
-  const speed = Math.max(0.2, crew.speedMps * jitter.speedScale);
-  const walkMs = (geometry.total / speed) * 1000;
-  const dwellMs = CREW_DEFAULT_DWELL_MS * geometry.anchors.length;
-  const cycle = walkMs + dwellMs;
-  const time = Number.isFinite(Number(tMs)) ? Number(tMs) : Date.now();
-  let phase = ((time + jitter.phaseMs) % cycle + cycle) % cycle;
-
-  // Walk first, then dwell at every waypoint including the last.
-  if (phase < walkMs) {
-    const dist = (phase / walkMs) * geometry.total;
-    let seg = geometry.segments[0];
-    for (const candidate of geometry.segments) {
-      if (dist >= candidate.start && dist <= candidate.start + candidate.len) {
-        seg = candidate;
-        break;
-      }
-      seg = candidate;
-    }
-    const local = Math.max(0, Math.min(1, (dist - seg.start) / seg.len));
-    const x = seg.a.x + seg.dx * local;
-    const z = seg.a.z + seg.dz * local;
-    return {
-      x,
-      z,
-      moving: true,
-      headingDeg: headingFor(seg.dx, seg.dz),
-      legIndex: geometry.segments.indexOf(seg),
-      progress: dist / geometry.total,
-      prev: { x: seg.a.x, z: seg.a.z },
-    };
+export function crewPositionAt(crew, stations, tMs) {
+  if (!crew || !Array.isArray(stations) || stations.length === 0) {
+    throw new Error('crewPositionAt: crew + stations required');
   }
-
-  // Dwell: stand at waypoint n (0..len-1), heading holds the arrival bearing.
-  const dwell = phase - walkMs;
-  const index = Math.min(
-    geometry.anchors.length - 1,
-    Math.floor(dwell / CREW_DEFAULT_DWELL_MS),
-  );
-  const anchor = geometry.anchors[index];
-  const prev = geometry.anchors[Math.max(0, index - 1)];
-  const dx = anchor.x - prev.x;
-  const dz = anchor.z - prev.z;
+  const jitter = CREW_JITTER[crew.id] ?? { phaseMs: 0 };
+  const time = Number.isFinite(Number(tMs)) ? Number(tMs) : Date.now();
+  const count = stations.length;
+  const cycle = CREW_DEFAULT_DWELL_MS * count;
+  const phase = ((time + jitter.phaseMs) % cycle + cycle) % cycle;
+  const index = Math.min(count - 1, Math.floor(phase / CREW_DEFAULT_DWELL_MS));
+  const station = stations[index];
+  // Arrival course for the heading chevron: from the previous station on the
+  // rotation to this one (index 0 wraps to the last). A bearing, not a path.
+  const prev = stations[(index - 1 + count) % count];
   return {
-    x: anchor.x,
-    z: anchor.z,
+    x: station.x,
+    z: station.z,
     moving: false,
-    headingDeg: headingFor(dx, dz),
-    legIndex: Math.max(0, index - 1),
-    progress: index / Math.max(1, geometry.anchors.length - 1),
-    prev: { x: prev.x, z: prev.z },
+    headingDeg: headingFor(station.x - prev.x, station.z - prev.z),
+    legIndex: index,
+    progress: count > 1 ? index / (count - 1) : 0,
+    stationId: station.id ?? null,
   };
 }
 
@@ -182,8 +131,8 @@ export function crewPingAt(crew, tMs) {
 }
 
 /** Full render state for one crew. */
-export function crewStateAt(crew, geometry, tMs) {
-  const pos = crewPositionAt(crew, geometry, tMs);
+export function crewStateAt(crew, stations, tMs) {
+  const pos = crewPositionAt(crew, stations, tMs);
   const ping = crewPingAt(crew, tMs);
   return {
     id: crew.id,
@@ -192,6 +141,7 @@ export function crewStateAt(crew, geometry, tMs) {
     fixture: true,
     x: pos.x,
     z: pos.z,
+    stationId: pos.stationId,
     moving: pos.moving,
     headingDeg: pos.headingDeg,
     legIndex: pos.legIndex,
@@ -200,16 +150,18 @@ export function crewStateAt(crew, geometry, tMs) {
     lastPingAt: ping.lastPingAt,
     pingCadenceMs: ping.cadenceMs,
     stale: ping.stale,
-    status: ping.stale ? 'stale' : (pos.moving ? 'moving' : 'on-site'),
+    status: ping.stale ? 'stale' : 'on-site',
   };
 }
 
-/** States for every crew; `geometries` is keyed by crew id. */
-export function allCrewStates(geometries, tMs) {
+/** States for every crew; `stationsByCrew` maps crew id -> WO stations. */
+export function allCrewStates(stationsByCrew, tMs) {
   return CREWS.map((crew) => {
-    const geometry = geometries?.[crew.id];
-    if (!geometry) throw new Error(`allCrewStates: missing geometry for ${crew.id}`);
-    return crewStateAt(crew, geometry, tMs);
+    const stations = stationsByCrew?.[crew.id];
+    if (!Array.isArray(stations) || stations.length === 0) {
+      throw new Error(`allCrewStates: missing stations for ${crew.id}`);
+    }
+    return crewStateAt(crew, stations, tMs);
   });
 }
 

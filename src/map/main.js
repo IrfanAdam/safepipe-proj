@@ -8877,7 +8877,7 @@ async function boot() {
     // projected and wrote the same pins again on every move frame.
     positionDomPins(map);
 
-    /* ---- Phase 05: map-side ops markers / trails / crews ------------------
+    /* ---- Phase 05: map-side ops markers / crews --------------------------
      * Additive: the registry load is async and every failure is pushed to the
      * existing errors array, never thrown into the map boot. Marker clicks
      * write the shared selection; OPEN TWIN reuses the existing openTwin path

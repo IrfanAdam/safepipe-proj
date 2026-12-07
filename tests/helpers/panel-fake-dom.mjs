@@ -28,7 +28,7 @@ export class FakeEl {
     this.parent = null;
     this.attributes = {};
     this.dataset = {};
-    this.style = {};
+    this.style = { setProperty(k, v) { this[k] = v; } };
     this.classList = new FakeClassList();
     this._text = '';
     this._listeners = {};
