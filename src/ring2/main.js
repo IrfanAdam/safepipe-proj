@@ -247,6 +247,9 @@ let lastTimeLive = true;
 let registryPromise = null;
 let assetPointerDown = null;
 let assetTargetListeners = null;
+/* Set inside boot(): ends the boot handoff flight so a FOCUS pose is not
+ * re-pinned to the ring hold on the next frame. */
+let cancelAssetFlight = null;
 
 /** Load the committed registry once; failure is a warn + null, never a throw. */
 function ensureRegistry() {
@@ -275,55 +278,106 @@ function assetGroundY(x, z) {
 
 function clearAssetHighlight() {
   if (!assetHighlight) return;
-  try {
-    twin?.scene?.remove(assetHighlight);
-    assetHighlight.geometry?.dispose?.();
-    assetHighlight.material?.dispose?.();
-  } catch { /* highlight teardown is best-effort */ }
+  const parts = [assetHighlight.box, assetHighlight.ring].filter(Boolean);
+  for (const obj of parts) {
+    try {
+      twin?.scene?.remove(obj);
+      obj.geometry?.dispose?.();
+      obj.material?.dispose?.();
+    } catch { /* highlight teardown is best-effort */ }
+  }
   assetHighlight = null;
 }
 
-/** Box3 frame around a record's bounds, lifted off the live DEM. */
+/**
+ * Selection highlight: a bright box frame (depth-test OFF so the far side is
+ * never buried in the tank shell) plus a flat ground ring at the asset base
+ * (RingGeometry, DoubleSide, depthWrite off) so the selection reads at 2.6 km
+ * and at 700 m alike. Both exist only while a record is selected — idle adds
+ * zero draw calls.
+ */
 function setAssetHighlight(record) {
   clearAssetHighlight();
   const b = record?.bounds;
   if (!b || !twin?.scene) return null;
   try {
-    const y0 = Math.min(assetGroundY(b.minX, b.minZ), assetGroundY(b.maxX, b.maxZ), assetGroundY(b.minX, b.maxZ), assetGroundY(b.maxX, b.minZ));
+    const y0 = Math.min(
+      assetGroundY(b.minX, b.minZ), assetGroundY(b.maxX, b.maxZ),
+      assetGroundY(b.minX, b.maxZ), assetGroundY(b.maxX, b.minZ),
+    );
+    const w = b.maxX - b.minX;
+    const d = b.maxZ - b.minZ;
     const h = Number.isFinite(record.h) ? record.h : 6;
+    const cx = (b.minX + b.maxX) / 2;
+    const cz = (b.minZ + b.maxZ) / 2;
+
     const box = new THREE.Box3(
       new THREE.Vector3(b.minX, y0, b.minZ),
       new THREE.Vector3(b.maxX, y0 + h, b.maxZ),
     );
-    const helper = new THREE.Box3Helper(box, 0xf0a232);
+    const helper = new THREE.Box3Helper(box, 0x43a9ef);
     helper.name = 'asset-highlight';
+    helper.material.depthTest = false;
+    helper.material.depthWrite = false;
+    helper.material.transparent = true;
+    helper.material.opacity = 0.95;
+    helper.renderOrder = 999;
     twin.scene.add(helper);
-    assetHighlight = helper;
-    return helper;
+
+    const outer = Math.max(Math.max(w, d) / 2, 3) * 1.35;
+    const inner = outer * 0.82;
+    const ringGeo = new THREE.RingGeometry(inner, outer, 48);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x43a9ef,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.name = 'asset-ring';
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(cx, y0 + 0.35, cz);
+    ring.renderOrder = 4;
+    twin.scene.add(ring);
+
+    assetHighlight = { box: helper, ring };
+    return assetHighlight;
   } catch {
     return null;
   }
 }
 
 /**
- * FOCUS: park the orbit on a record's anchor at a NEAR-ish range. The range is
- * clamped 1500..3000 m but never below OrbitControls.minDistance, so a focus
- * can't fight the orbit rails.
+ * FOCUS: park the orbit on a record's anchor at a range derived from the
+ * record's own size — max(w,d,h) * 4 + 300 m, clamped 450..2600 — so a 96 m
+ * tank lands ~690 m out and a shed ~580 m, never the old fixed 2.4 km
+ * overview. OrbitControls.minDistance is lowered to 250 m at asset mount so
+ * the rails cannot clamp the close pose back out.
  */
 function focusAsset(record) {
   try {
     if (!record || !twin?.camera || !twin?.controls) return null;
+    // The boot handoff pins the camera every frame while it owns the flight;
+    // release it first or the focus pose is overwritten on the next frame.
+    try {
+      cancelAssetFlight?.();
+    } catch { /* flight cancel is best-effort */ }
     const tx = Number(record.x);
     const tz = Number(record.z);
     if (!Number.isFinite(tx) || !Number.isFinite(tz)) return null;
     const ty = assetGroundY(tx, tz);
+    const w = Number.isFinite(record.w) ? record.w : (Number.isFinite(record.r) ? record.r * 2 : 0);
+    const d = Number.isFinite(record.d) ? record.d : (Number.isFinite(record.r) ? record.r * 2 : 0);
+    const h = Number.isFinite(record.h) ? record.h : 6;
+    const span = Math.max(w, d, h, 1);
+    let range = Math.max(450, Math.min(2600, span * 4 + 300));
     const minD = Number(twin.controls.minDistance);
-    let range = 2400;
-    range = Math.min(3000, Math.max(1500, range));
     if (Number.isFinite(minD) && minD > range) range = minD;
-    let azim = Math.atan2(twin.camera.position.x - twin.controls.target.x, twin.camera.position.z - twin.controls.target.z);
-    if (!Number.isFinite(azim)) azim = 0;
-    const polar = (55 * Math.PI) / 180;
+    // Oblique NW view (315°): the same quarter the camera preset uses, so the
+    // focus keeps the shadow/side-lit reading instead of flipping the scene.
+    const azim = (-45 * Math.PI) / 180;
+    const polar = (58 * Math.PI) / 180;
     const sp = Math.sin(polar);
     const cp = Math.cos(polar);
     twin.controls.target.set(tx, ty, tz);
@@ -334,7 +388,7 @@ function focusAsset(record) {
     );
     twin.updateControls();
     const pose = twin.getPose();
-    return { target: { x: tx, y: ty, z: tz }, range, pose };
+    return { target: { x: tx, y: ty, z: tz }, range, span, pose };
   } catch {
     return null;
   }
@@ -436,6 +490,14 @@ function wireAssetPointer() {
 async function initTwinUi() {
   const root = (el && el.querySelector('.ops-hud')) || el;
   const registry = await ensureRegistry();
+
+  /* Asset focus needs to get closer than the twin's 1.5 km orbit floor, so
+   * lower the rail to 250 m for this page (PAGE-level side effect: free orbit
+   * can now dive to 250 m as well; the twin's terrain dive clamp at 800 m is
+   * no longer the binding limit). The ceiling is untouched. */
+  try {
+    if (twin?.controls) twin.controls.minDistance = 250;
+  } catch { /* rails stay as-is if controls are missing */ }
 
   // ---- Phase 02: panel (always present, hidden) + zero-draw picker --------
   try {
@@ -3662,7 +3724,13 @@ async function boot() {
   /* Phase 02/03 live UI (lane-ui): asset panel/picker + 30-day time bar.
    * Fire-and-forget after __ring2 + loop exist; initTwinUi swallows every
    * failure into a console.warn so boot can never break on a missing
-   * registry/fixture. */
+   * registry/fixture. cancelAssetFlight releases the boot handoff so FOCUS
+   * is not re-pinned to the ring hold by stepHandoff. */
+  cancelAssetFlight = () => {
+    if (handoff.phase === 'hold' || handoff.phase === 'swoop' || handoff.phase === 'push') {
+      endHandoffFlight();
+    }
+  };
   initTwinUi().catch((err) => {
     // eslint-disable-next-line no-console
     console.warn('[ring2] twin UI init skipped:', err?.message ?? err);
