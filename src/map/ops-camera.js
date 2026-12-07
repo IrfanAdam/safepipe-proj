@@ -23,6 +23,11 @@ export const OPS_SITE_FIT_PADDING_PX = 72;
 /** Site view never opens shallower than this (markers stay on the facility). */
 export const OPS_SITE_MIN_ZOOM = 12;
 
+/** `?ops=1` boot frame: a deep constant site zoom used to REACH the ops gate
+ * (OPS_MIN_ZOOM) before the registry is fetched. The layer's own fit then
+ * refines it to the exact site frame (z13.17 at 1440, z12.97 at 1280). */
+export const OPS_SITE_BOOT_ZOOM = 13.1;
+
 /** Fit never asks for more than the map's own ceiling (Z_MAX = 14). */
 export const OPS_SITE_MAX_ZOOM = 14;
 

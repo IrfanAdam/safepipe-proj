@@ -1,8 +1,9 @@
-// tests/map-cache-fast.test.js — CACHE-FAST lane: boot/prefetch speed in
-// wall-clock terms. The shell boot dominates, then the first-frame tile
-// stream, then arrival tiles mid-dive — so the shell boots on page idle,
-// hotspot tiles warm one level below the mask arm, every patch orders
-// center-first, and boot->grant wall-clock is instrumented on the probe.
+// tests/map-cache-fast.test.js — boot/prefetch lane. CACHE-FAST originally
+// booted the twin shell on page idle at any zoom; HEAVY-LOAD DEFERRAL moved
+// that behind the site gate (z >= Z_HANDOFF) and parked the unopened shell,
+// because a 10.7 MB iframe + a second WebGL context must never start while
+// the user is still on the country frame. This file now pins the gate, the
+// parked shell, hotspot-first warming, and the boot->grant instrumentation.
 // Own file — sibling lanes own lock/pan, iso-pose, and their own tests.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,8 +12,8 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   Z_CENTER,
+  Z_HANDOFF,
   Z_FAR_INTENT,
-  CACHE_FAST_IDLE_DELAY_MS,
   CACHE_FAST_IDLE_TTL_MS,
   CACHE_FAST_SLOW_FIRST_FRAME_MS,
   readyByArm,
@@ -32,13 +33,17 @@ test('far-intent threshold sits one level below the mask arm', () => {
   assert.equal(Z_FAR_INTENT, 6);
 });
 
-test('far-intent boots early + warms current-level tiles, never flips state', () => {
+test('far-intent keeps its boot call site, gated low (the gate decides)', () => {
   const main = srcOf('../src/map/main.js');
   const at = main.indexOf('// CACHE-FAST: far-intent tile warm');
   assert.ok(at !== -1, 'the far-intent block exists');
   const block = main.slice(at, main.indexOf('// INTENT-PRECACHE', at));
   assert.ok(block.includes('z >= Z_FAR_INTENT'), 'the far threshold is below the mask arm');
-  assert.ok(block.includes('earlyBootTwin()'), 'far intent boots the twin a full level before the mask arm');
+  // The call site stays: earlyBootTwin() is where the one heavy-load gate
+  // lives, so every path (far intent, intent, takeover) is refused by the
+  // same rule below Z_HANDOFF instead of each carrying its own threshold.
+  assert.ok(block.includes('earlyBootTwin()'), 'far intent still asks for the boot');
+  assert.ok(main.includes('if (!atSiteGate()) {\n      try {\n        window.__mapProbe.bootTiming.earlyGateRefused'), 'the boot refuses below the site gate');
   assert.ok(block.includes('prefetchSatTiles(SITE_LNGLAT, fz)'), 'it still warms the current-level site patch');
   const code = block.replace(/\/\/[^\n]*/g, ''); // comments may describe; code must not flip
   for (const flip of ['flyToSectorThenTwin', 'prewarmThenReveal', 'openTwin(', 'twinOpen = true', 'setMaxZoom', 'pushState', 'pendingReveal = {']) {
@@ -46,16 +51,22 @@ test('far-intent boots early + warms current-level tiles, never flips state', ()
   }
 });
 
-test('page-idle shell preload is scheduled at init with a TTL release', () => {
+test('idle shell prewarm is armed on the site gate and parked', () => {
   const main = srcOf('../src/map/main.js');
-  assert.ok(main.includes('requestIdleCallback'), 'idle callback preferred');
-  assert.ok(main.includes('CACHE_FAST_IDLE_DELAY_MS'), 'the idle delay is the shared constant');
+  const html = srcOf('../ops3d-map.html');
+  // HEAVY-LOAD DEFERRAL: no boot-time idle timer — the prewarm is armed by the
+  // one-shot site gate, so a country frame never starts the twin iframe.
+  assert.ok(!main.includes('requestIdleCallback(fireIdle'), 'the boot-time idle prewarm is gone');
+  assert.ok(main.includes('onSiteGate('), 'the deferred loads arm a one-shot gate listener');
+  assert.ok(main.includes('if (!atSiteGate())'), 'the prewarm refuses below the handoff zoom');
   const at = main.indexOf('function preloadTwinShellIdle()');
   assert.ok(at !== -1, 'the idle preload exists');
   const body = main.slice(at, main.indexOf('/** Handoff-4 Lane A seeded reveal', at));
   assert.ok(body.includes("setFrameUrl(ov.frame, twinUrl(h3, frame))"), 'idle boot navigates the shell once');
   assert.ok(body.includes('twinBootKey = h3'), 'the idle shell registers its key');
+  assert.ok(body.includes('parkTwinShell()'), 'the unopened shell is parked — its rAF loop is suspended');
   assert.ok(body.includes('CACHE_FAST_IDLE_TTL_MS'), 'an unarmed idle shell is released by TTL');
+  assert.ok(html.includes('#twin-overlay.parked iframe { display: none; }'), 'parked takes the iframe out of the render tree');
   const code = body.replace(/\/\/[^\n]*/g, '');
   assert.ok(!code.includes('earlyTwinArmed = true'), 'the idle shell stays UNARMED — the abort lifecycle is untouched');
   assert.ok(!code.includes('twinOpen = true'), 'idle never opens');
@@ -135,19 +146,19 @@ test('vector + sat tile hosts preconnect in <head>', () => {
   assert.ok(html.includes('https://basemaps.cartocdn.com'), 'vector host preconnects');
 });
 
-test('slow network: page-idle boot is ready by the arm', () => {
+test('readyByArm helper: a boot that starts at the gate still lands inside the hold', () => {
+  // The helper is a pure wall-clock model. It is no longer the prewarm LAW —
+  // the prewarm now starts at the site gate — but the arithmetic it encodes
+  // (boot + first frame vs the arm) is what the gate-time boot is judged by.
   assert.equal(
     readyByArm({
-      bootAtMs: CACHE_FAST_IDLE_DELAY_MS,
-      armAtMs: DIVE_LOAD_TO_ARM_MS,
+      bootAtMs: 1500,
+      armAtMs: 5000,
       firstFrameCostMs: CACHE_FAST_SLOW_FIRST_FRAME_MS,
     }),
     true,
-    `idle boot (${CACHE_FAST_IDLE_DELAY_MS}ms) + slow first frame (${CACHE_FAST_SLOW_FIRST_FRAME_MS}ms) lands before the ${DIVE_LOAD_TO_ARM_MS}ms arm`,
+    'a 1.5s boot + slow first frame lands before a 5s arm',
   );
-});
-
-test('slow network: intent-only boot misses the arm (the owner-reported wait)', () => {
   assert.equal(
     readyByArm({
       bootAtMs: DIVE_LOAD_TO_ARM_MS - MASK_ARM_LEAD_MS,
@@ -155,7 +166,7 @@ test('slow network: intent-only boot misses the arm (the owner-reported wait)', 
       firstFrameCostMs: CACHE_FAST_SLOW_FIRST_FRAME_MS,
     }),
     false,
-    `mask-arm boot (lead ${MASK_ARM_LEAD_MS}ms) + slow first frame (${CACHE_FAST_SLOW_FIRST_FRAME_MS}ms) misses the arm — the idle preload is load-bearing`,
+    'a boot 700ms before the arm + slow first frame misses it',
   );
   assert.equal(CACHE_FAST_IDLE_TTL_MS > DIVE_LOAD_TO_ARM_MS, true, 'the idle TTL outlives a normal dive');
 });

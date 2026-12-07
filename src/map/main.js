@@ -64,6 +64,7 @@ import {
   Z_TOP,
   Z_MAX,
   Z_FAR_INTENT,
+  OPS_MIN_ZOOM,
   CACHE_FAST_IDLE_DELAY_MS,
   CACHE_FAST_IDLE_TTL_MS,
   REARM_DOWN_BELOW,
@@ -88,9 +89,10 @@ import {
   parseTwinReadyMessage,
   parseTwinPaintedMessage,
 } from './twinlink.js';
-import { createMapOpsLayer } from './ops-markers.js';
-import { resolveOpsSiteMode, opsSiteCloseCamera } from './ops-camera.js';
-import { loadRegistry } from '../ring2/assets/registry.js';
+import { resolveOpsSiteMode, opsSiteCloseCamera, OPS_SITE, OPS_SITE_BOOT_ZOOM } from './ops-camera.js';
+// HEAVY-LOAD DEFERRAL: the asset registry (930 KB JSON) and the ops marker
+// layer are imported LAZILY at the site gate — see ensureMapOpsLayer(). A
+// country-frame boot must not parse ops/crew/registry modules it cannot show.
 import { readOpsState, writeOpsState } from '../ring2/ops/state.js';
 
 const POSITRON_STYLE = 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json';
@@ -114,19 +116,117 @@ const SEL_KEY = 'ops3d-map-selected';
 const COUNTRY_CENTER = [47.6, 40.15];
 const COUNTRY_ZOOM = Z_MIN; // country home IS the journey floor — one source, never a matching literal
 const MAP_FLOOR = 1.0;
-// WHEEL-SPEED: MapLibre's native defaults (wheel 1/450, trackpad 1/100)
-// were built for z0..z10 country travel. At the ops site (z13.17) one 100px
-// wheel notch moved ~0.17 zoom — the owner read the site as "extremely slow"
-// and had to spin the wheel repeatedly to cross one facility. Raise both to
-// 1/150 and 1/50 explicitly: the same single notch is now ~0.40 zoom and a
-// small trackpad delta ~0.14, with the sigmoid still compressing large
-// flings, so a tick cannot skip past the z14 ceiling or the z11.5 handoff.
-// These are the single source for BOTH lanes: the native scrollZoom handler
-// (wired below) and the in-band band takeover (installBandTakeover) mirror
-// the same numbers, so scrolling from the site down through the journey band
-// never changes speed at the handoff seam.
-const WHEEL_ZOOM_RATE = 1 / 150;
-const TRACK_ZOOM_RATE = 1 / 50;
+// WHEEL-SPEED → WHEEL-FEEL (2026-12 rev): the first pass raised the native
+// rates to 1/150 + 1/50 to fix "extremely slow" site zoom, but the in-band
+// takeover applied each tick with duration 0, so one 100px notch wrote a
+// 0.67-zoom instant jump — stepped, not smooth (owner: "the scroll i mean").
+// Now: native wheel 1/240 and trackpad 1/70 keep the responsive gain, the
+// takeover caps a single event's step (TAKEOVER_STEP_MAX) and eases it over
+// TAKEOVER_EASE_MS, so a notch is a short glide instead of a jump and a burst
+// chains glides. MapLibre's own wheel lane already smooths over 200ms.
+const WHEEL_ZOOM_RATE = 1 / 240;
+const TRACK_ZOOM_RATE = 1 / 70;
+const TAKEOVER_STEP_MAX = 0.25; // max zoom a single wheel event may request
+const TAKEOVER_EASE_MS = 170;   // glide time for that request (~150-200ms)
+
+/* ============================ GESTURE WINDOW =============================
+ * OWNER RULE: the wheel/zoom path does ONLY the camera transition. Nothing
+ * that costs network, JSON, an iframe boot, a road-graph build or a
+ * DOM-layout read may run while the fingers are scrolling; it runs once the
+ * scroll SETTLES (220ms after the last wheel event, then on idle). Every
+ * heavy loader calls deferHeavyWhileScrolling() first, so a call site that
+ * fires mid-gesture is queued (latest-wins per key, bounded) instead of
+ * running — the warm still happens, it just cannot compete with the scroll.
+ * The same window lets the per-tick reads (container rect, proximity) be
+ * cached per gesture instead of re-measured on every tick. */
+const GESTURE_SETTLE_MS = 220;
+const GESTURE_QUEUE_MAX = 16;
+let gestureLastAt = 0;
+let gestureFlushTimer = 0;
+const gestureQueue = new Map(); // key -> rerun (latest wins)
+
+function gestureActive() {
+  return (Date.now() - gestureLastAt) < GESTURE_SETTLE_MS;
+}
+
+/** Queue a heavy job if a scroll gesture is live. Returns true when queued
+ * (the caller must return without doing the work). */
+function deferHeavyWhileScrolling(key, rerun) {
+  if (!gestureActive()) return false;
+  try {
+    if (gestureQueue.size < GESTURE_QUEUE_MAX || gestureQueue.has(key)) gestureQueue.set(key, rerun);
+    if (gestureFlushTimer) clearTimeout(gestureFlushTimer);
+    gestureFlushTimer = setTimeout(flushGestureQueue, GESTURE_SETTLE_MS + 10);
+    // Probe: a rising counter proves the heavy path was DEFERRED (the job is
+    // queued, not run) while the wheel owned the camera.
+    const p = window.__mapProbe;
+    if (p) p.heavyQueued = (p.heavyQueued | 0) + 1;
+  } catch { /* queueing is best-effort */ }
+  return true;
+}
+
+/** Scroll settled: run the queued heavy jobs on idle (one slice, deduped). */
+function flushGestureQueue() {
+  gestureFlushTimer = 0;
+  gestureProxCache = null;
+  gestureProxZoom = null;
+  gestureRectCache = null;
+  if (settleRepaintPins) {
+    settleRepaintPins = false;
+    try { if (typeof positionDomPins === 'function' && mapRef) positionDomPins(mapRef); } catch { /* pins are cosmetic */ }
+  }
+  const jobs = [...gestureQueue.values()];
+  gestureQueue.clear();
+  try {
+    const p = window.__mapProbe;
+    if (p) p.heavyFlushed = (p.heavyFlushed | 0) + jobs.length;
+  } catch { /* probe cosmetic */ }
+  const run = () => {
+    for (const job of jobs) {
+      try { job(); } catch { /* a queued warm never breaks the page */ }
+    }
+  };
+  if (typeof requestIdleCallback === 'function') {
+    try { requestIdleCallback(run, { timeout: 2000 }); return; } catch { /* fall through */ }
+  }
+  setTimeout(run, 0);
+}
+
+/** A wheel event happened: extend the gesture window and drop the per-gesture
+ * caches (rect/proximity are re-read once for the new gesture, never per
+ * tick). Called by BOTH wheel lanes before any other work. */
+function noteScrollGesture() {
+  gestureLastAt = Date.now();
+  gestureProxCache = null;
+  gestureProxZoom = null;
+  gestureRectCache = null;
+  if (gestureFlushTimer) clearTimeout(gestureFlushTimer);
+  gestureFlushTimer = setTimeout(flushGestureQueue, GESTURE_SETTLE_MS + 10);
+}
+
+/* Per-gesture read caches: a forced layout (getBoundingClientRect) and the
+ * proximity projection are measured ONCE per gesture (with a refresh per
+ * integer zoom level, so the armed predicate still tracks the band), not on
+ * every wheel tick. */
+let gestureRectCache = null;
+let gestureProxCache = null;
+let gestureProxZoom = null;
+let settleRepaintPins = false; // a gesture skipped the pin layout: paint on settle
+function gestureRect() {
+  if (gestureRectCache) return gestureRectCache;
+  try {
+    const node = mapRef && mapRef.getContainer ? mapRef.getContainer() : null;
+    gestureRectCache = node ? node.getBoundingClientRect() : null;
+  } catch { gestureRectCache = null; }
+  return gestureRectCache;
+}
+function gestureProx(z) {
+  const zl = Math.floor(+z);
+  if (gestureProxCache && gestureProxZoom === zl) return gestureProxCache;
+  try { gestureProxCache = proximityInfo(); } catch { gestureProxCache = null; }
+  gestureProxZoom = zl;
+  return gestureProxCache;
+}
 
 const errors = [];
 window.addEventListener('error', (e) => errors.push('ERR: ' + (e.message || e.error)));
@@ -184,6 +284,7 @@ let selectedId = findSector(sectors, parseSectorParam(location.search))?.id
  * selection even when the twin was the last surface to touch it. */
 let opsSelection = readOpsState();
 let mapOpsLayer = null;
+let opsLayerActive = false; // ops DOM/crew ticks live only at z >= OPS_MIN_ZOOM
 /* Phase 05 close: the ops site frame the twin trip started from. The normal
  * close chain reverses the JOURNEY (auto reverse to the country close band),
  * which in `?ops=1` receded a z13.17 site view to a z6.85 country frame while
@@ -289,6 +390,9 @@ window.__mapProbe = {
   proximity: null, ringClip: { k: 0, cursorNear: false, centerNear: false },
   zoomJourney: { zMin: Z_MIN, zHand: Z_HANDOFF, zTop: Z_TOP, zMax: Z_MAX, topDown: false, handoff: false, home: true },
   isoBridge: false, deepHandoff: null, staged: { active: false, s: 0, committed: false },
+  // WHEEL-FEEL trace: the takeover's last N wheel steps ({z, target, step}),
+  // so a harness can prove no single event jumped the camera.
+  wheelTrace: [],
   vectorWarm: false, vectorCache: null, vectorSnapshot: false, vectorHold: false,
   vectorReturnMs: null,
   // Handoff-11-A predictive precache: velocity-predicted next frame kept warm.
@@ -1847,8 +1951,11 @@ function updateRingClip(k, prox) {
   return v;
 }
 /** Hold the vector style/tiles warm: cache the style JSON, keep every
- * source+layer mounted, and repaint so country tiles stay resident. */
-function holdVectorWarm(reason) {
+ * source+layer mounted, and repaint so country tiles stay resident.
+ * `opts.tiles === false` caches the style snapshot only (no tile fetch) —
+ * the boot frame uses it so no speculative MVT patch is requested at country
+ * zoom; the site gate owns that warm. */
+function holdVectorWarm(reason, opts = {}) {
   try {
     if (mapRef && typeof mapRef.getStyle === 'function' && !cachedVectorStyle) {
       try {
@@ -1863,11 +1970,14 @@ function holdVectorWarm(reason) {
   } catch { /* repaint is best-effort */ }
   // VECTOR-TILE WARM: the held style names its own MVT templates — warm the
   // site patch at the live integer zoom so the refill reads cache (best-effort;
-  // a style with no template records the blocker instead).
-  try { warmVectorTiles(reason); } catch { /* vector warm is best-effort */ }
+  // a style with no template records the blocker instead). Skipped when the
+  // caller only wants the style snapshot (boot frame: no tile fetch).
+  if (opts.tiles !== false) {
+    try { warmVectorTiles(reason); } catch { /* vector warm is best-effort */ }
+  }
   try {
-    window.__mapProbe.vectorWarm = true;
-    window.__mapProbe.vectorCache = 'held';
+    window.__mapProbe.vectorWarm = opts.tiles !== false;
+    window.__mapProbe.vectorCache = opts.tiles === false ? 'snapshot' : 'held';
     window.__mapProbe.vectorSnapshot = true;
     window.__mapProbe.vectorSnapshotT = Date.now();
     window.__mapProbe.vectorHoldReason = reason || null;
@@ -2809,7 +2919,12 @@ function onNativeZoomStep(snap, source) {
       }
     }
     try {
-      if (typeof positionDomPins === 'function' && mapRef) positionDomPins(mapRef);
+      // GESTURE RULE: pins are DOM layout too — while the wheel owns the
+      // camera, skip the projection and repaint once on settle.
+      if (typeof positionDomPins === 'function' && mapRef) {
+        if (gestureActive()) settleRepaintPins = true;
+        else positionDomPins(mapRef);
+      }
     } catch { /* pins cosmetic */ }
     // HARD-STOP presentation: loader + ceiling track the mask/content gate on
     // every zoom tick (re-freezes the ceiling as reverse descends, releases
@@ -3018,6 +3133,8 @@ function viewportTileOffsets(wPx, hPx, tilePx = 256) {
  * calls are their own trigger (fresh budget); a ladder (warmSatLadder) owns
  * ONE budget across its three levels. */
 function prefetchSatTiles(center, zoom, reason, opts = {}) {
+  // GESTURE GATE: no speculative network while the fingers are scrolling.
+  if (deferHeavyWhileScrolling('sat', () => prefetchSatTiles(center, zoom, reason, opts))) return;
   try {
     const z = Math.max(0, Math.min(19, Math.floor(+zoom)));
     if (!Number.isFinite(z)) return;
@@ -3209,6 +3326,8 @@ function demLevelRow(z) {
  * `reason` names the trigger for the probe + the per-level table. Unwrapped
  * calls are their own trigger; warmDemLadder owns ONE budget across levels. */
 function prefetchDemTiles(center, zoom, reason) {
+  // GESTURE GATE: the DEM warm rides the settle, never the scroll.
+  if (deferHeavyWhileScrolling('dem', () => prefetchDemTiles(center, zoom, reason))) return;
   try {
     const z = Math.max(0, Math.min(TERRARIUM_MAXZOOM, Math.floor(+zoom)));
     if (!Number.isFinite(z)) return;
@@ -3396,6 +3515,9 @@ function vectorTileTemplates() {
 }
 /** Warm the site vector patch at the live integer zoom (best-effort). */
 function warmVectorTiles(reason, opts = {}) {
+  // GESTURE GATE: vector tiles are a live-view need; the speculative warm
+  // waits for the settle like every other network job.
+  if (deferHeavyWhileScrolling('vector', () => warmVectorTiles(reason, opts))) return;
   const before = vectorPrefetched;
   try {
     const templates = vectorTileTemplates();
@@ -3518,6 +3640,8 @@ function warmVectorTiles(reason, opts = {}) {
 let lastOutboundLevel = null;
 let lastOutboundAt = 0;
 function warmOutboundLevel(levelNow, reason) {
+  // GESTURE GATE: the zoom-out warm is for the NEXT frame — it waits.
+  if (deferHeavyWhileScrolling('outbound', () => warmOutboundLevel(levelNow, reason))) return 0;
   try {
     const level = Math.floor(+levelNow);
     if (!Number.isFinite(level)) return 0;
@@ -6165,6 +6289,21 @@ function releaseWatchTick() {
  * arrival reuses the warm shell via retarget, never a reload. */
 function earlyBootTwin() {
   try {
+    // HEAVY-LOAD DEFERRAL: the dive-start boot refuses below the site gate
+    // (country travel never starts the 10.7 MB iframe) and in `?ops=1`, whose
+    // site camera is an inspection view, not a dive — a hidden twin there was
+    // the second WebGL context that halved the site frame rate. An explicit
+    // OPEN TWIN still boots through openTwin().
+    if (opsSiteMode) return false;
+    // GESTURE GATE: a dive-start boot mid-scroll is exactly the "loading
+    // competes with scrolling" case — queue it for the settle.
+    if (deferHeavyWhileScrolling('twinboot', () => earlyBootTwin())) return false;
+    if (!atSiteGate()) {
+      try {
+        window.__mapProbe.bootTiming.earlyGateRefused = (window.__mapProbe.bootTiming.earlyGateRefused | 0) + 1;
+      } catch { /* probe cosmetic */ }
+      return false;
+    }
     // A gesture reverse is owning the frame: re-booting during the retrace
     // put a live iframe over a map the fingers were scrolling out, and a
     // slow wheel could land in that twin instead of the map (freeze, pinch
@@ -6193,6 +6332,9 @@ function earlyBootTwin() {
         const cur = overlayEls.frame.getAttribute('data-url');
         if (typeof cur === 'string' && cur !== 'about:blank' && cur.length > 0) {
           earlyTwinArmed = true;
+          // The parked idle shell is now the arrival shell: unpark so its
+          // rAF loop resumes for the handoff paint.
+          unparkTwinShell();
           try {
             window.__mapProbe.earlyPrewarm = true;
             window.__mapProbe.twinBootKey = h3;
@@ -6202,6 +6344,7 @@ function earlyBootTwin() {
       }
     } catch { /* adopt is best-effort — fall through to a fresh boot */ }
     const ov = ensureOverlay();
+    unparkTwinShell();
     try {
       ov.root.classList.remove('closing');
       ov.root.classList.add('prewarm');
@@ -6316,6 +6459,187 @@ function abortEarlyBootTwin() {
   return true;
 }
 
+/* ========================= HEAVY-LOAD DEFERRAL ==========================
+ * Owner rule: heavy things load ONLY once the camera is fully at the site.
+ * Before this, a country-frame boot started the 10.7 MB twin iframe (page
+ * idle, 1.5 s), the 930 KB asset registry, the ops marker modules and the
+ * boot-time sat/vector/DEM warm — all of it competing with the user's scroll
+ * and (for the twin) keeping a second WebGL context painting behind the map
+ * at 8 fps even when nothing was open.
+ *
+ * The single gate is the handoff zoom the journey already owns: at/above
+ * Z_HANDOFF the map IS the site, so every deferred load fires then — on idle,
+ * in priority order (markers → twin shell → speculative tile warm), never in
+ * the same slice and never during the gesture that got us here.
+ * ===================================================================== */
+
+/** True when the live camera is at the site gate (z >= Z_HANDOFF). Unknown
+ * map/zoom counts as NOT at the gate: deferring is always safe, booting is
+ * not. */
+function atSiteGate() {
+  try {
+    const z = mapRef && typeof mapRef.getZoom === 'function' ? +mapRef.getZoom() : NaN;
+    return Number.isFinite(z) && z >= Z_HANDOFF;
+  } catch { return false; }
+}
+
+/** OPS TOP-ZOOM GATE: the ops vectors + crew animation exist only for the
+ * settled site view (z >= OPS_MIN_ZOOM). Country, dive and handoff are smooth
+ * map only — no registry JSON, no road graph, no crew ticks, no marker DOM. */
+function atOpsSite() {
+  try {
+    const z = mapRef && typeof mapRef.getZoom === 'function' ? +mapRef.getZoom() : NaN;
+    return Number.isFinite(z) && z >= OPS_MIN_ZOOM;
+  } catch { return false; }
+}
+
+/** Pause the ops layer (still mounted) when the camera leaves the top gate:
+ * hides its DOM, stops the crew tick and the marker writes. Resumes on the
+ * next settle inside the gate. Also records the exact activation zoom. */
+function syncOpsLayerGate(reason) {
+  try {
+    if (!mapOpsLayer) return false;
+    const on = atOpsSite();
+    if (on === opsLayerActive) return on;
+    opsLayerActive = on;
+    try { mapOpsLayer.setActive?.(on); } catch { /* layer pause is best-effort */ }
+    try {
+      const p = window.__mapProbe;
+      if (p) {
+        p.opsGate = { min: OPS_MIN_ZOOM, active: on, zoom: +(+mapRef.getZoom()).toFixed(3), at: Date.now(), reason: reason || null };
+        p.ops = { ...(p.ops ?? {}), active: on };
+      }
+    } catch { /* probe cosmetic */ }
+    return on;
+  } catch { return false; }
+}
+
+/** Run `run` once the camera reaches the site gate. Fires immediately when
+ * the camera is already there; otherwise arms a one-shot zoom/moveend
+ * listener and disarms itself on the first gate crossing. */
+function onSiteGate(run) {
+  const fire = () => { try { run(); } catch { /* deferred load never breaks the map */ } };
+  if (atSiteGate()) { fire(); return; }
+  if (!mapRef || typeof mapRef.on !== 'function') return;
+  const maybe = () => {
+    if (!atSiteGate()) return;
+    try { mapRef.off('zoom', maybe); mapRef.off('moveend', maybe); } catch { /* disarm is best-effort */ }
+    fire();
+  };
+  try {
+    mapRef.on('zoom', maybe);
+    mapRef.on('moveend', maybe);
+  } catch { /* no listener: stay deferred */ }
+}
+
+/** Defer `run` to an idle slot, optionally after `delayMs` of camera settle.
+ * requestIdleCallback is preferred so a scroll gesture always wins the main
+ * thread; the timeout only guarantees the load still happens. */
+function idleSlot(run, delayMs = 0) {
+  const fire = () => { try { run(); } catch { /* deferred load never breaks the page */ } };
+  const arm = () => {
+    if (typeof requestIdleCallback === 'function') {
+      try { requestIdleCallback(fire, { timeout: 2500 }); return; } catch { /* fall through */ }
+    }
+    setTimeout(fire, 120);
+  };
+  if (delayMs > 0) setTimeout(arm, delayMs);
+  else arm();
+}
+
+/* Ops markers / crews are imported and mounted at the gate only. */
+let opsLayerLoad = null;
+function ensureMapOpsLayer() {
+  if (mapOpsLayer) return Promise.resolve(mapOpsLayer);
+  if (opsLayerLoad) return opsLayerLoad;
+  // OPS TOP-ZOOM GATE: no registry fetch, no ops module, no layer below the
+  // settled site view — country/dive/handoff stay smooth map only.
+  if (!atOpsSite()) {
+    try { window.__mapProbe.bootTiming.opsGateRefused = (window.__mapProbe.bootTiming.opsGateRefused | 0) + 1; } catch { /* probe cosmetic */ }
+    return Promise.resolve(null);
+  }
+  // GESTURE GATE: a 930 KB JSON + module parse never starts mid-scroll.
+  if (deferHeavyWhileScrolling('opslayer', () => ensureMapOpsLayer())) return Promise.resolve(null);
+  opsLayerLoad = (async () => {
+    const [registryMod, opsMod] = await Promise.all([
+      import('../ring2/assets/registry.js'),
+      import('./ops-markers.js'),
+    ]);
+    const registry = await registryMod.loadRegistry();
+    if (!registry || !mapRef) return null;
+    const layer = opsMod.createMapOpsLayer({
+      map: mapRef,
+      registry,
+      focusSite: opsSiteMode,
+      isGesturing: () => {
+        try { return gestureActive(); } catch { return false; }
+      },
+      onSelect: (next) => {
+        opsSelection = next;
+        writeOpsState(next);
+        try {
+          window.__mapProbe.ops = { ...(window.__mapProbe.ops ?? {}), ...layer.stats() };
+        } catch { /* probe cosmetic */ }
+      },
+      onOpenTwin: (next) => {
+        opsSelection = next;
+        writeOpsState(next);
+        try { openTwin(selectedId ?? siteSector); } catch (err) { errors.push('OPS-OPEN: ' + (err && err.message)); }
+      },
+    });
+    mapOpsLayer = layer;
+    opsLayerActive = true;
+    try {
+      window.__mapProbe.ops = { ready: true, active: true, ...layer.stats() };
+      window.__mapProbe.opsGate = { min: OPS_MIN_ZOOM, active: true, zoom: +(+mapRef.getZoom()).toFixed(3), at: Date.now(), reason: 'mount' };
+      const cam = layer.siteCamera?.() ?? null;
+      window.__mapProbe.opsSite = {
+        mode: opsSiteMode,
+        active: !!cam,
+        center: cam?.center ?? null,
+        zoom: cam?.zoom ?? null,
+      };
+      window.__mapProbe.opsState = () => ({ ...opsSelection });
+      window.__mapProbe.opsLayer = layer;
+    } catch { /* probe cosmetic */ }
+    return layer;
+  })().catch((err) => {
+    errors.push('OPS: ' + (err && err.message));
+    opsLayerLoad = null; // a later gate crossing may retry
+    return null;
+  });
+  return opsLayerLoad;
+}
+
+/** Site-only speculative warm: the vector patch + the z9-11 sat ladder + the
+ * twin's DEM coarse stage. All of it used to run at BOOT (country frame). */
+function warmSiteTiles() {
+  if (!atSiteGate()) return;
+  try { holdVectorWarm('site'); } catch { /* warm is best-effort */ }
+  try {
+    for (let zb = Z_FADE1; zb <= Z_HANDOFF; zb++) prefetchSatTiles(SITE_LNGLAT, zb);
+  } catch { /* warm is best-effort */ }
+  try { prefetchDemTiles(SITE_LNGLAT, DEM_COARSE_ZOOM); } catch { /* warm is best-effort */ }
+}
+
+/* A prewarmed but unopened twin shell must not keep a second WebGL context
+ * painting behind the map: `.parked` (ops3d-map.html) takes the iframe out of
+ * the render tree, so its rAF loop is suspended until a real open/unpark.
+ * The document still downloads and compiles — that is the part prewarming
+ * buys; the frames it used to steal are not. */
+function parkTwinShell() {
+  try {
+    const root = (overlayEls && overlayEls.root) || document.getElementById('twin-overlay');
+    if (root) root.classList.add('parked');
+  } catch { /* parking is best-effort */ }
+}
+function unparkTwinShell() {
+  try {
+    const root = (overlayEls && overlayEls.root) || document.getElementById('twin-overlay');
+    if (root) root.classList.remove('parked');
+  } catch { /* unparking is best-effort */ }
+}
+
 /** CACHE-FAST page-idle shell preload: boot the twin shell on idle after
  * load (no intent needed), so the shell compile + first-frame cost lands
  * before the first dive instead of mid-dive. Same-origin iframe — the
@@ -6330,6 +6654,18 @@ function abortEarlyBootTwin() {
 let idleShellTimer = 0;
 function preloadTwinShellIdle() {
   try {
+    // HEAVY-LOAD DEFERRAL: no twin shell at country/site-inspection zoom.
+    // `?ops=1` is an inspection camera, not a dive — it never prewarms at all
+    // (its hidden shell was the second WebGL context stealing site frames).
+    if (opsSiteMode) return false;
+    // GESTURE GATE: the shell download/compile waits for the scroll to settle.
+    if (deferHeavyWhileScrolling('twinshell', () => preloadTwinShellIdle())) return false;
+    if (!atSiteGate()) {
+      try {
+        window.__mapProbe.bootTiming.idleGateRefused = (window.__mapProbe.bootTiming.idleGateRefused | 0) + 1;
+      } catch { /* probe cosmetic */ }
+      return false;
+    }
     // Never race a gesture reverse: the retrace owns the frame until it lands
     // (see earlyBootTwin — a mid-retrace shell is a wheel trap on slow scroll).
     if (receding || retraceDissolve || reverseWait) return false;
@@ -6350,6 +6686,10 @@ function preloadTwinShellIdle() {
     } catch { /* reflow nudge is best-effort */ }
     setFrameUrl(ov.frame, twinUrl(h3, frame));
     ov.root.hidden = false;
+    // PARK: the shell downloads and compiles, but its rAF loop stays suspended
+    // (display:none) until a real open — a prewarmed twin must never paint
+    // behind the map and halve the site frame rate.
+    parkTwinShell();
     twinBootKey = h3; // live shell, unarmed: adopted (not rebooted) at first intent
     try {
       window.__mapProbe.twinBootKey = h3;
@@ -6367,6 +6707,7 @@ function preloadTwinShellIdle() {
             try {
               if (overlayEls && overlayEls.root) {
                 overlayEls.root.classList.remove('prewarm');
+                overlayEls.root.classList.remove('parked');
                 overlayEls.root.hidden = true;
               }
             } catch { /* cosmetic */ }
@@ -6394,6 +6735,8 @@ function preloadTwinShellIdle() {
 function prewarmThenReveal(id, frame, opts = {}) {
   const s = sectors.find((x) => x.id === id);
   if (!s) return false;
+  // Arrival owns the shell now: resume a parked prewarm so it can paint.
+  unparkTwinShell();
   selectSector(id);
   const h3 = h3map[id];
   try { stampArm(); } catch { /* arm stamp never breaks arrival */ }
@@ -6712,6 +7055,8 @@ function revealTwin(instant = false) {
 function openTwin(id, opts = {}) {
   const s = sectors.find((x) => x.id === id);
   if (!s) return false;
+  // A parked (suspended) shell must resume before it can paint the arrival.
+  unparkTwinShell();
   // Phase 05: remember the ops site frame (center/zoom/pitch/bearing) before
   // the trip. The ops close restores THIS frame (site fit + pose) instead of
   // running the journey's country reverse, which would recede the site view.
@@ -8119,6 +8464,10 @@ function installBandTakeover() {
       if (!mapRef || !e || e.ctrlKey) return;
       let dy = +e.deltaY;
       if (!Number.isFinite(dy) || dy === 0) return;
+      // The wheel path itself is camera-only: mark the gesture window first so
+      // every heavy loader queues for the settle, and per-gesture reads
+      // (rect/proximity) are cached instead of re-measured per tick.
+      noteScrollGesture();
       try {
         if (e.deltaMode === 1) dy = dy * 40;
       } catch { /* deltaMode read is best-effort */ }
@@ -8148,7 +8497,7 @@ function installBandTakeover() {
       if (!Number.isFinite(z)) return;
       if (z > Z_HANDOFF + 0.5) return;
       let prox = null;
-      try { prox = proximityInfo(); } catch { prox = null; }
+      try { prox = gestureProx(z); } catch { prox = null; }
       // Aimed (hotspot near OR in view) OR already journeying (the scrub
       // engaged): below the mask band the whole-rate law is identical to the
       // native dolly, so claiming an aimed tick from world zoom only adds the
@@ -8180,12 +8529,19 @@ function installBandTakeover() {
       e.preventDefault();
       e.stopPropagation();
       const rate = Math.abs(dy) < 4 ? TRACK_RATE : WHEEL_RATE;
+      // SMOOTH STEP (never a jump): the responsive rate is kept, but one
+      // event may ask for at most TAKEOVER_STEP_MAX zoom. A 100px notch at
+      // 1/240 would otherwise write 0.42 zoom in a single duration-0 frame —
+      // the "stepped, not smooth" owner read (measured 0.67 at 1/150).
+      let request = dy * rate;
+      if (request > TAKEOVER_STEP_MAX) request = TAKEOVER_STEP_MAX;
+      if (request < -TAKEOVER_STEP_MAX) request = -TAKEOVER_STEP_MAX;
+      let target = z + request;
       // NO MASK GAIN: the old 1.0 -> 0.700 -> 1.0 dip was a second, invisible
       // brake across the same stretch as the mask growth; the owner read it
       // as the transition slowing down enough to notice the switch. The only
       // brake left is the load-driven stall below, which exists to fit tile
       // arrival and fires only while the twin truly holds no content.
-      let target = z + dy * rate;
       // Clamp to the map's own zoom limits before the settle law sees it:
       // the aim is evaluated at the zoom the camera can actually reach, so
       // the pan and the dolly cannot disagree at the world floor.
@@ -8197,8 +8553,9 @@ function installBandTakeover() {
       } catch { /* clamp is best-effort */ }
       let around = null;
       try {
-        const ctn = mapRef.getContainer();
-        const r = ctn ? ctn.getBoundingClientRect() : null;
+        // Cached rect: the gesture measures the container ONCE; a forced
+        // layout per wheel tick was part of the choppiness.
+        const r = gestureRect();
         if (r && Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) {
           around = mapRef.unproject([e.clientX - r.left, e.clientY - r.top]);
         }
@@ -8250,11 +8607,15 @@ function installBandTakeover() {
         } catch { holdCenter = null; }
       }
       try {
-        // Instant drive: duration 0 writes synchronously on this tick — the
-        // camera cannot lag the fingers and no timer ever owns the motion.
+        // SMOOTH DRIVE: a tick glides over TAKEOVER_EASE_MS instead of
+        // snapping the camera on this frame. MapLibre replaces a running ease
+        // with the new target, so a burst chains glides without compounding
+        // lag — and because the cap above bounds each request, no single
+        // frame can jump (the 0.67 seam jump this replaces). The camera still
+        // cannot lag the fingers by more than one glide.
         const opts = {
           zoom: target,
-          duration: 0,
+          duration: TAKEOVER_EASE_MS,
         };
         // Tilt ownership stays at/above the mask floor, exactly as before:
         // the aim now claims world-view ticks too, and flattening a user's
@@ -8265,6 +8626,13 @@ function installBandTakeover() {
         else if (around) opts.around = around;
         mapRef.easeTo(opts);
       } catch { /* drive is best-effort */ }
+      try {
+        const trace = window.__mapProbe.wheelTrace;
+        if (Array.isArray(trace)) {
+          trace.push({ z: +z.toFixed(3), target: +target.toFixed(3), step: +(target - z).toFixed(4), at: Date.now() });
+          while (trace.length > 200) trace.shift();
+        }
+      } catch { /* probe cosmetic */ }
       // Feed staged S in flip-space sign (dive is negative there): the
       // stopPropagation above starves the canvas accumulator, and without
       // this S sticks at 0 and the commit falls back to timeouts.
@@ -8302,6 +8670,9 @@ function installWheelFlip(rootEl, laneEl, ctx) {
       if (e.ctrlKey) return;
       const dy = +e.deltaY;
       if (!Number.isFinite(dy) || dy === 0) return;
+      // Gesture window FIRST (this lane sees every wheel before the takeover):
+      // heavy loaders queue for the settle and per-gesture reads are cached.
+      noteScrollGesture();
       // UNWIND LAW: this lane is the first wheel entry at every zoom, so the
       // frame the dive is about to leave is recorded HERE (once per dive,
       // before any camera write) — Esc later restores exactly this frame.
@@ -8330,7 +8701,8 @@ function installWheelFlip(rootEl, laneEl, ctx) {
           // the last level. Measure the MAP container (the element MapLibre
           // was constructed into); the clone is still dispatched to laneEl.
           const host = (ctx.map.getContainer && ctx.map.getContainer()) || laneEl;
-          const r = host.getBoundingClientRect();
+          // Cached per gesture: one measurement, not one forced layout/tick.
+          const r = gestureRect() || host.getBoundingClientRect();
           laneRect = { l: +r.left.toFixed(0), t: +r.top.toFixed(0), w: +r.width.toFixed(0), h: +r.height.toFixed(0) };
           if (!(r.width > 0) || !(r.height > 0)) throw new Error('host rect unreadable');
           const P = lockAroundPoint(+H.x, +H.y, r.width / 2, r.height / 2, false);
@@ -8835,19 +9207,56 @@ async function boot() {
     };
     mapRef = map;
     setSatRef = setSat;
-    // CACHE-FAST: page-idle shell preload — boot the twin shell on idle
-    // after init (no intent needed): the shell compile + first-frame cost
-    // lands before the first dive instead of mid-dive. Same-origin iframe
-    // (preconnect N/A — the navigation itself is the preload); Esri +
-    // CARTO preconnects ride in ops3d-map.html <head>. Best-effort.
+    // HEAVY-LOAD DEFERRAL: the boot-time idle prewarm is GONE. At country zoom
+    // (boot is z1) nothing heavy may start: no twin iframe, no registry/asset
+    // JSON, no ops modules, no speculative sat/vector/DEM warm. Everything is
+    // armed behind the one-shot site gate and runs on idle in priority order —
+    // markers (what the site view shows) → twin shell → speculative tiles.
+    // `?ops=1` mounts its marker layer immediately (its camera IS the site);
+    // it never prewarms a twin (a hidden second WebGL context halved its fps).
     try {
-      window.__mapProbe.bootTiming.idleArmed = true;
-      const fireIdle = () => { try { preloadTwinShellIdle(); } catch { /* idle preload never breaks init */ } };
-      if (typeof requestIdleCallback === 'function') {
-        try { requestIdleCallback(fireIdle, { timeout: CACHE_FAST_IDLE_DELAY_MS + 2000 }); }
-        catch { setTimeout(fireIdle, CACHE_FAST_IDLE_DELAY_MS); }
-      } else setTimeout(fireIdle, CACHE_FAST_IDLE_DELAY_MS);
-    } catch { /* idle scheduling never breaks init */ }
+      window.__mapProbe.bootTiming.idleArmed = false;
+      window.__mapProbe.bootTiming.siteGate = Z_HANDOFF;
+      window.__mapProbe.bootTiming.opsGate = OPS_MIN_ZOOM;
+      // `?ops=1` takes the site camera FIRST with a constant frame (no registry
+      // needed), so the ops top-zoom gate is reached before a single asset
+      // byte is requested. The layer's fit refines the frame afterwards.
+      if (opsSiteMode) {
+        try {
+          map.jumpTo({ center: [OPS_SITE.lon, OPS_SITE.lat], zoom: OPS_SITE_BOOT_ZOOM, pitch: 0, bearing: 0 });
+        } catch { /* boot frame is best-effort */ }
+      }
+      const armDeferred = () => {
+        try { window.__mapProbe.bootTiming.idleArmed = true; } catch { /* probe cosmetic */ }
+        if (!opsSiteMode) idleSlot(() => { preloadTwinShellIdle(); }, 250);
+        idleSlot(() => { warmSiteTiles(); }, 1200); // after the camera settles
+      };
+      if (!opsSiteMode) onSiteGate(armDeferred);
+      else idleSlot(() => { warmSiteTiles(); }, 900);
+      // OPS LAYER TOP-ZOOM GATE: mount only on a SETTLED camera at/above
+      // OPS_MIN_ZOOM; pause when the camera leaves it. The dive/handoff band
+      // and the country frame therefore carry no ops DOM, no registry JSON,
+      // no road graph and no crew animation.
+      const onOpsSettle = (reason) => {
+        try {
+          if (!atOpsSite()) {
+            if (mapOpsLayer) syncOpsLayerGate('out');
+            return;
+          }
+          if (mapOpsLayer) {
+            syncOpsLayerGate('in');
+            return;
+          }
+          if (deferHeavyWhileScrolling('opslayer', () => onOpsSettle('settle'))) return;
+          idleSlot(() => {
+            Promise.resolve(ensureMapOpsLayer()).then(() => syncOpsLayerGate(reason || 'mount'));
+          }, 0);
+        } catch { /* ops gate never breaks the map */ }
+      };
+      map.on('moveend', () => onOpsSettle('settle'));
+      map.on('zoomend', () => onOpsSettle('settle'));
+      if (atOpsSite()) onOpsSettle('boot');
+    } catch { /* deferred-load scheduling never breaks init */ }
     try {
       const zz0 = map.getZoom();
       if (Number.isFinite(+zz0)) updateScaleHud(+zz0);
@@ -8892,48 +9301,13 @@ async function boot() {
     positionDomPins(map);
 
     /* ---- Phase 05: map-side ops markers / crews --------------------------
-     * Additive: the registry load is async and every failure is pushed to the
-     * existing errors array, never thrown into the map boot. Marker clicks
-     * write the shared selection; OPEN TWIN reuses the existing openTwin path
-     * (liveFrame now carries ?asset=&wo=). */
-    try {
-      loadRegistry()
-        .then((registry) => {
-          if (!registry) return;
-          mapOpsLayer = createMapOpsLayer({
-            map,
-            registry,
-            focusSite: opsSiteMode,
-            onSelect: (state) => {
-              opsSelection = state;
-              writeOpsState(state);
-              try {
-                window.__mapProbe.ops = { ...(window.__mapProbe.ops ?? {}), ...mapOpsLayer.stats() };
-              } catch { /* probe cosmetic */ }
-            },
-            onOpenTwin: (state) => {
-              opsSelection = state;
-              writeOpsState(state);
-              try { openTwin(selectedId ?? siteSector); } catch (err) { errors.push('OPS-OPEN: ' + (err && err.message)); }
-            },
-          });
-          try {
-            window.__mapProbe.ops = { ready: true, ...mapOpsLayer.stats() };
-            const cam = mapOpsLayer.siteCamera?.() ?? null;
-            window.__mapProbe.opsSite = {
-              mode: opsSiteMode,
-              active: !!cam,
-              center: cam?.center ?? null,
-              zoom: cam?.zoom ?? null,
-            };
-            window.__mapProbe.opsState = () => ({ ...opsSelection });
-            window.__mapProbe.opsLayer = mapOpsLayer;
-          } catch { /* probe cosmetic */ }
-        })
-        .catch((err) => errors.push('OPS: ' + (err && err.message)));
-    } catch (err) {
-      errors.push('OPS: ' + (err && err.message));
-    }
+     * HEAVY-LOAD DEFERRAL: the registry fetch (930 KB) + ops marker modules
+     * are NOT loaded here any more — ensureMapOpsLayer() is armed behind the
+     * site gate above (or, in `?ops=1`, mounted with the site camera). A
+     * country-frame boot therefore carries no ops/crew/registry module and no
+     * asset JSON. Additive: every failure lands in the existing errors array,
+     * never thrown into the map boot; OPEN TWIN reuses the existing openTwin
+     * path (liveFrame carries ?asset=&wo=). */
 
     window.__mapProbe.ready = true;
     window.__mapProbe.satLayer = !!map.getLayer(SAT_LAYER_ID);
@@ -9005,20 +9379,14 @@ async function boot() {
         onUp: () => closeTwin(),
       });
     } catch { /* journey wiring is best-effort */ }
-    // GATE-9-A(1): first-load world flat view is the held frame — cache it now.
-    holdVectorWarm('boot');
-    // Handoff-11-A DEFECT 3: seed the sat precache at the journey start so
-    // the first scroll-down already travels over warm tiles — country home
-    // plus the deep-band site levels (the z9-11 site patches faulted cold on
-    // every first fast run).
-    try { prefetchSatTiles(COUNTRY_CENTER, COUNTRY_ZOOM); } catch { /* best-effort */ }
-    try {
-      for (let zb = 9; zb <= 11; zb++) prefetchSatTiles(SITE_LNGLAT, zb);
-    } catch { /* best-effort */ }
-    // DEM-PRECACHE: seed the twin's first terrain stage (Terrarium z12 coarse
-    // window around the site) at journey start, so the first dive's DEM read
-    // is a cache hit instead of 9 S3 round-trips behind the twin's boot.
-    try { prefetchDemTiles(SITE_LNGLAT, DEM_COARSE_ZOOM); } catch { /* best-effort */ }
+    // GATE-9-A(1): first-load world flat view is the held frame — cache the
+    // style SNAPSHOT only. HEAVY-LOAD DEFERRAL: the boot-time tile warm below
+    // is gone. `holdVectorWarm('boot')` used to warm the site's MVT patch, the
+    // COUNTRY sat patch and the whole z9-11 sat ladder + DEM coarse stage at
+    // BOOT — ~1 MB of speculative tiles fetched from the country frame while
+    // the user was still scrolling. They now ride warmSiteTiles() at the site
+    // gate, after the camera settles.
+    try { holdVectorWarm('boot', { tiles: false }); } catch { /* cache is best-effort */ }
   });
 
   map.on('error', (e) => {

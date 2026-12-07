@@ -36,6 +36,12 @@ export const Z_ISO_START = Z_FADE1; // terrain->iso begins when the satellite is
 export const Z_TOP = 10.5; // iso checkpoint: terrain->iso completes here; the twin dissolve begins here
 export const Z_HANDOFF = 11.5; // iso->twin completes here (the twin owns the pose at/above this)
 export const Z_MAX = 14.0; // map maxZoom cap
+/* OPS TOP-ZOOM GATE (owner): the ops vectors + crew animation belong to the
+ * SETTLED Sangachal site view only — z13.17 at 1440px, z12.97 at 1280px. This
+ * floor sits below both fits and far above every journey band, so the ops
+ * layer (registry JSON, road graph, crew ticks, marker DOM writes) can never
+ * touch the country frame, the dive or the handoff transition. */
+export const OPS_MIN_ZOOM = 12.8;
 /* Band-takeover floor: the in-band takeover owns EVERY tick from the mask
  * edge up (it writes zoom + centre + tilt in ONE camera update). Below the
  * mask edge the cursor anchor stays native — there is no journey law to

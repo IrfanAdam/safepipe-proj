@@ -76,9 +76,16 @@ test('the DEM warm hangs off the existing intent / level-crossing triggers', () 
   assert.ok(deep.includes('prefetchDemTiles(SITE_LNGLAT, zl)'), 'the deep band warms DEM alongside the sat levels');
   const crossing = block('} else if (crossed && intentOn', '} else {\n        prefetchSatTiles(predCenter');
   assert.ok(crossing.includes('warmDemLadder(SITE_LNGLAT, levelNow'), 'an integer crossing ladders DEM too');
-  assert.ok(crossing.includes("warmSatLadder(SITE_LNGLAT, levelNow"), 'the sat ladder is untouched');
-  const boot = block('// Handoff-11-A DEFECT 3: seed the sat precache', 'map.on(\'error\'');
-  assert.ok(boot.includes('prefetchDemTiles(SITE_LNGLAT, DEM_COARSE_ZOOM)'), 'the journey start seeds the DEM patch');
+  assert.ok(crossing.includes('warmSatLadder(SITE_LNGLAT, levelNow'), 'the sat ladder is untouched');
+  // HEAVY-LOAD DEFERRAL: the boot frame no longer seeds any tile — the coarse
+  // DEM stage (with the rest of the site warm) rides the site gate instead.
+  const boot = block('// GATE-9-A(1): first-load world flat view', "map.on('error'");
+  assert.ok(!boot.includes('prefetchDemTiles('), 'boot fetches no DEM tile');
+  assert.ok(!boot.includes('prefetchSatTiles('), 'boot fetches no sat tile');
+  assert.ok(boot.includes("holdVectorWarm('boot', { tiles: false })"), 'boot caches the style snapshot only');
+  const siteWarm = block('function warmSiteTiles()', '/* A prewarmed but unopened twin shell');
+  assert.ok(siteWarm.includes('prefetchDemTiles(SITE_LNGLAT, DEM_COARSE_ZOOM)'), 'the site gate seeds the DEM patch');
+  assert.ok(siteWarm.includes('atSiteGate()'), 'and only once the camera is at the gate');
 });
 
 test('the vector warm reads the live style templates and reports a blocker', () => {

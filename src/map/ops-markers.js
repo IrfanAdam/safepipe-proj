@@ -25,6 +25,7 @@ import { woStatusAtDay, woLabel } from '../ring2/ops/workorders.js';
 import { readOpsState, writeOpsState } from '../ring2/ops/state.js';
 import { opsSiteCamera } from './ops-camera.js';
 import { ensureRoadGraph, assetSupplyBounds } from '../ring2/ops/road-graph.js';
+import { Z_HANDOFF, OPS_MIN_ZOOM } from './scrolltrigger.js';
 
 const el = (tag, className, text) => {
   const node = document.createElement(tag);
@@ -49,6 +50,11 @@ export function createMapOpsLayer({
   focusSite = false,
   onOpenTwin = null,
   onSelect = null,
+  // GESTURE RULE: marker layout is a settle job. The host passes its wheel
+  // gesture predicate; while the fingers are scrolling this layer skips its
+  // per-move projection (no forced layout, no DOM writes) and repaints once
+  // on settle. Absent predicate = always paint (tests, static mounts).
+  isGesturing = null,
 } = {}) {
   if (!map || !registry?.byKey) throw new Error('createMapOpsLayer: map + registry required');
   const root = container ?? document.getElementById('app');
@@ -107,8 +113,63 @@ export function createMapOpsLayer({
   let disposed = false;
   let roadGraph = null;
   let supplyBounds = null;
+  let siteCamera = null; // ops site fit (declared here: the gate reads it)
   try { supplyBounds = assetSupplyBounds([...woAnchors.values()]); } catch {}
-  ensureRoadGraph().then((g) => { roadGraph = g; }).catch(() => {});
+
+  /* ROAD GRAPH DEFERRAL (perf): the OSM footpath/service graph (~vectors
+   * JSON + build) only routes CREW MOTION, and crews exist only in the
+   * settled ops view (z >= OPS_MIN_ZOOM). Loading it at mount put a vectors
+   * fetch + graph build on the country-frame boot for a layer the camera
+   * could not read. So: wait for the ops top gate, then fetch on an idle slot
+   * AFTER the camera settles. Until it lands, crews hold their WO station
+   * (crewPositionAt's no-graph path) — no errors, no invented diagonal. */
+  let roadGraphRequested = false;
+  let roadGraphHandle = 0;
+  let settleRepaint = false; // a gesture skipped a repaint: paint on settle
+  let paused = false;        // ops top-zoom gate: hidden + no crew tick
+  function roadGraphAllowed() {
+    if (disposed || paused) return false;
+    if (siteCamera) return true; // ops site fit: the camera IS the site
+    try {
+      const z = +map.getZoom();
+      return Number.isFinite(z) && z >= OPS_MIN_ZOOM;
+    } catch { return false; }
+  }
+  function loadRoadGraphNow() {
+    roadGraphHandle = 0;
+    if (disposed || roadGraphRequested || roadGraph) return;
+    if (!roadGraphAllowed()) return;
+    roadGraphRequested = true;
+    ensureRoadGraph()
+      .then((g) => {
+        if (disposed) return;
+        roadGraph = g;
+        try { update(); } catch { /* repaint is best-effort */ }
+      })
+      .catch(() => { roadGraphRequested = false; });
+  }
+  function scheduleRoadGraph() {
+    if (disposed || roadGraphRequested || roadGraph) return;
+    if (!roadGraphAllowed()) return;
+    if (typeof requestIdleCallback === 'function') {
+      try {
+        roadGraphHandle = requestIdleCallback(loadRoadGraphNow, { timeout: 2500 });
+        return;
+      } catch { /* fall through to a timer */ }
+    }
+    roadGraphHandle = setTimeout(loadRoadGraphNow, 400);
+  }
+  /** Camera settled: the only place marker layout + the graph fetch run. */
+  const onSettle = () => {
+    try { scheduleRoadGraph(); } catch { /* scheduling is best-effort */ }
+    if (settleRepaint) {
+      settleRepaint = false;
+      try { update(); } catch { /* settle repaint is best-effort */ }
+    }
+  };
+  map.on('moveend', onSettle);
+  map.on('zoomend', onSettle);
+  scheduleRoadGraph(); // no-op unless the layer mounts already at the site
 
   // ---- markers ------------------------------------------------------------
   for (const anchor of facilityAnchors) {
@@ -192,7 +253,6 @@ export function createMapOpsLayer({
 
   // ---- projection / painting ---------------------------------------------
   const rectCache = { width: 1, height: 1, left: 0, top: 0 };
-  let siteCamera = null;
 
   function readViewport() {
     const node = map.getContainer();
@@ -239,7 +299,7 @@ export function createMapOpsLayer({
   }
 
   function update() {
-    if (disposed) return false;
+    if (disposed || paused) return false;
     readViewport();
     for (const anchor of facilityAnchors) {
       const node = facilityEls.get(anchor.key);
@@ -294,6 +354,9 @@ export function createMapOpsLayer({
       });
     } catch { /* the fit is best-effort; the layer still mounts */ }
     update();
+    // The fit IS the site: crews are legible now, so the road graph may load
+    // (idle-scheduled — the jump itself must not wait on a fetch).
+    try { scheduleRoadGraph(); } catch { /* scheduling is best-effort */ }
     return siteCamera;
   }
 
@@ -355,16 +418,46 @@ export function createMapOpsLayer({
   readoutClose.addEventListener('click', onCloseClick);
 
   const onMove = () => {
+    // GESTURE RULE: no marker layout (projection + DOM writes + a viewport
+    // rect read) while the wheel owns the camera. One repaint lands on settle.
+    try { if (typeof isGesturing === 'function' && isGesturing()) { settleRepaint = true; return; } } catch { /* predicate is best-effort */ }
     try { update(); } catch { /* move repaint is best-effort */ }
   };
   map.on('move', onMove);
   map.on('zoom', onMove);
   map.on('resize', onMove);
-  const timer = setInterval(() => {
-    try { update(); } catch { /* crew tick never breaks the map */ }
-  }, 1000);
+  const crewTick = () => {
+    try {
+      if (paused) return;
+      if (typeof isGesturing === 'function' && isGesturing()) { settleRepaint = true; return; }
+      update();
+    } catch { /* crew tick never breaks the map */ }
+  };
+  let timer = setInterval(crewTick, 1000);
 
   update();
+
+  /** OPS TOP-ZOOM GATE: pause = hide every ops DOM node + stop the crew tick
+   * (and the marker writes); resume = show + repaint immediately. The layer
+   * stays mounted so selection/state survive a zoom-out/zoom-in. */
+  function setActive(on) {
+    if (disposed) return false;
+    const next = !!on;
+    if (next === !paused) return next;
+    paused = !next;
+    if (paused) {
+      try { clearInterval(timer); } catch { /* timer teardown is best-effort */ }
+      timer = 0;
+      try { layer.hidden = true; } catch { /* cosmetic */ }
+      try { readout.hidden = true; } catch { /* cosmetic */ }
+    } else {
+      try { layer.hidden = false; } catch { /* cosmetic */ }
+      if (!timer) timer = setInterval(crewTick, 1000);
+      try { update(); } catch { /* resume repaint is best-effort */ }
+      try { scheduleRoadGraph(); } catch { /* graph scheduling is best-effort */ }
+    }
+    return next;
+  }
 
   if (focusSite) focusSiteView();
 
@@ -393,6 +486,13 @@ export function createMapOpsLayer({
     map.off('move', onMove);
     map.off('zoom', onMove);
     map.off('resize', onMove);
+    map.off('moveend', onSettle);
+    map.off('zoomend', onSettle);
+    if (roadGraphHandle) {
+      try { cancelIdleCallback(roadGraphHandle); } catch { /* not an idle handle */ }
+      try { clearTimeout(roadGraphHandle); } catch { /* not a timer */ }
+      roadGraphHandle = 0;
+    }
     layer.remove();
     readout.remove();
   }
@@ -409,6 +509,8 @@ export function createMapOpsLayer({
     },
     crewStates: () => crewStates,
     stats,
+    setActive,
+    isActive: () => !paused,
     dispose,
   };
 }

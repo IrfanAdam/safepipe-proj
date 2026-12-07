@@ -289,6 +289,13 @@
   #twin-overlay { opacity: 1; transition: opacity 0.45s ease; }
   #twin-overlay[hidden] { display: none; }
   #twin-overlay.prewarm { opacity: 0; pointer-events: none; }
+  /* PARKED SHELL: a prewarmed twin that is not open must not keep painting.
+   * A rendered (opacity 0) iframe keeps its WebGL context at the keep-warm
+   * cadence and pulls the parent down to ~15-20 fps at the ops site. Taking
+   * the frame out of the render tree suspends its rAF loop entirely; the
+   * document still downloads/compiles (the part prewarming is for). The open
+   * paths (OPEN TWIN / arrival prewarm) remove the class first. */
+  #twin-overlay.parked iframe { display: none; }
   #twin-overlay.closing { opacity: 0; transition-duration: 0.45s; }
   /* HARD-STOP loading state: shown while the enclosing mask is armed and the
    * twin holds no content (forward stalled, reverse free). Pointer-transparent

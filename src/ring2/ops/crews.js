@@ -78,6 +78,143 @@ export const CREW_JITTER = Object.freeze((() => {
 
 const D2R = Math.PI / 180;
 
+/* ---------------- route memo (perf) --------------------------------------
+ * The road polyline for one leg (crew, leg index, graph, bounds) is a pure
+ * function of its inputs, but the layer asks for it on EVERY refresh/frame:
+ * the inline Dijkstra used to re-run ~60x/s per crew, re-scanning every node
+ * for the nearest snap and walking the whole adjacency. Nothing about it
+ * changes between frames — only the interpolated point along the polyline
+ * does. So the polyline + per-segment lengths are computed once per leg and
+ * memoised; the frame only interpolates.
+ *
+ * Memory is bounded twice: WeakMap keyed by the graph OBJECT (a reloaded
+ * graph is a new object, so its routes can never survive a reload and the old
+ * map is collectable) and an LRU cap of ROUTE_CACHE_MAX legs per graph.
+ * Unroutable legs memoise their failure too, so a snapped miss cannot re-run
+ * Dijkstra every frame either. */
+const ROUTE_CACHE_MAX = 64;
+const _routeCache = new WeakMap(); // graph -> Map<key, {poly, segs, total}>
+let _routeComputations = 0;
+let _routeHits = 0;
+let _routeMisses = 0;
+
+const clampPoint = (p, b) => (b
+  ? { x: Math.max(b.minX, Math.min(b.maxX, p.x)), z: Math.max(b.minZ, Math.min(b.maxZ, p.z)) }
+  : { x: p.x, z: p.z });
+
+const round1 = (n) => Math.round(n * 10) / 10;
+const boundsKey = (b) => (b ? `${round1(b.minX)},${round1(b.maxX)},${round1(b.minZ)},${round1(b.maxZ)}` : '-');
+
+/** Memoise `build()` under (graph, key). `build` returns {poly,segs,total} or
+ * {poly:null} — null-poly results are cached as well (a stable miss). */
+function cachedLegRoute(graph, key, build) {
+  let legs = _routeCache.get(graph);
+  if (!legs) {
+    legs = new Map();
+    _routeCache.set(graph, legs);
+  }
+  const hit = legs.get(key);
+  if (hit) {
+    _routeHits += 1;
+    // LRU refresh: delete+set moves it to the tail.
+    legs.delete(key);
+    legs.set(key, hit);
+    return hit;
+  }
+  const route = build();
+  _routeMisses += 1;
+  if (route && route.poly) _routeComputations += 1;
+  legs.set(key, route);
+  while (legs.size > ROUTE_CACHE_MAX) {
+    const oldest = legs.keys().next();
+    if (oldest.done) break;
+    legs.delete(oldest.value);
+  }
+  return route;
+}
+
+/** Build the road polyline for one leg exactly as the inline path did:
+ * clamp the endpoints, snap both to the nearest road node, run Dijkstra, then
+ * keep the REAL clamped endpoints as the polyline ends. Returns
+ * { poly, segs, total } or { poly: null } when no bounded route exists. */
+function buildLegRoute(graph, cf, ct) {
+  const nearest = (p) => {
+    let best = -1;
+    let md = Infinity;
+    for (let i = 0; i < graph.nodes.length; i++) {
+      const d = (graph.nodes[i].x - p.x) ** 2 + (graph.nodes[i].z - p.z) ** 2;
+      if (d < md) { md = d; best = i; }
+    }
+    return best;
+  };
+  const s = nearest(cf);
+  const tIdx = nearest(ct);
+  if (s < 0 || tIdx < 0 || s === tIdx) return { poly: null };
+  const n = graph.nodes.length;
+  const dist = new Float64Array(n).fill(Infinity);
+  const prevIdx = new Int32Array(n).fill(-1);
+  const vis = new Uint8Array(n);
+  dist[s] = 0;
+  for (let iter = 0; iter < n; iter++) {
+    let u = -1; let bestD = Infinity;
+    for (let i = 0; i < n; i++) if (!vis[i] && dist[i] < bestD) { bestD = dist[i]; u = i; }
+    if (u < 0 || u === tIdx) break;
+    vis[u] = 1;
+    for (const e of graph.adj[u]) if (!vis[e.to] && dist[u] + e.w < dist[e.to]) { dist[e.to] = dist[u] + e.w; prevIdx[e.to] = u; }
+  }
+  if (!Number.isFinite(dist[tIdx])) return { poly: null };
+  const nodes = [];
+  for (let cur = tIdx; cur !== -1; cur = prevIdx[cur]) nodes.push(graph.nodes[cur]);
+  nodes.reverse();
+  const poly = [{ x: cf.x, z: cf.z }, ...nodes.slice(1, -1), { x: ct.x, z: ct.z }];
+  let total = 0;
+  const segs = [];
+  for (let i = 0; i + 1 < poly.length; i++) {
+    const l = Math.hypot(poly[i + 1].x - poly[i].x, poly[i + 1].z - poly[i].z);
+    segs.push(l);
+    total += l;
+  }
+  if (!(total > 1e-6)) return { poly: null };
+  return { poly, segs, total };
+}
+
+/** Point at `legT` (0..1) along the cached polyline. Pure read. */
+function pointOnLeg(poly, segs, total, legT) {
+  let need = legT * total;
+  for (let i = 0; i < segs.length; i++) {
+    if (need <= segs[i]) {
+      const a = poly[i];
+      const b = poly[i + 1];
+      const u = segs[i] > 0 ? need / segs[i] : 0;
+      return {
+        x: a.x + (b.x - a.x) * u,
+        z: a.z + (b.z - a.z) * u,
+        headingDeg: headingFor(b.x - a.x, b.z - a.z),
+      };
+    }
+    need -= segs[i];
+  }
+  const last = poly[poly.length - 1];
+  return { x: last.x, z: last.z, headingDeg: 0 };
+}
+
+/** Route-memo counters (tests + the perf harness). */
+export function _routeCacheStats() {
+  return {
+    computations: _routeComputations,
+    hits: _routeHits,
+    misses: _routeMisses,
+    maxLegs: ROUTE_CACHE_MAX,
+  };
+}
+
+/** Test hook: drop every memo (graph reloads drop theirs on their own). */
+export function _resetRouteCacheForTest() {
+  _routeComputations = 0;
+  _routeHits = 0;
+  _routeMisses = 0;
+}
+
 /**
  * Station at time t (epoch ms). When a roadGraph + assetBounds are supplied
  * the crew interpolates along the footpath/service-road network between
@@ -112,73 +249,28 @@ export function crewPositionAt(crew, stations, tMs, opts = {}) {
   // for both crew→asset shuttles and idle crew↔crew wander, bounded.
   const graph = opts?.roadGraph ?? opts?.graph ?? null;
   const bounds = opts?.assetBounds ?? opts?.bounds ?? null;
-  if (graph && count > 1) {
+  if (graph && graph.nodes && graph.adj && count > 1) {
     try {
       const next = stations[(index + 1) % count];
-      // Lightweight inline road routing (footpath/service layers); bounds-clamped.
-      // Reuse Dijkstra helper when callers wire the shared graph, otherwise hold.
-      const from = { x: station.x, z: station.z };
-      const to = { x: next.x, z: next.z };
       // Clamp endpoints to supply area before routing.
-      const clamp = (p, b) => b ? { x: Math.max(b.minX, Math.min(b.maxX, p.x)), z: Math.max(b.minZ, Math.min(b.maxZ, p.z)) } : p;
-      const cf = clamp(from, bounds);
-      const ct = clamp(to, bounds);
-      // Build intra-leg road polyline if graph looks like road-graph (nodes+adj).
-      if (graph.nodes && graph.adj) {
-        const s = (() => {
-          let best = -1; let md = Infinity;
-          for (let i = 0; i < graph.nodes.length; i++) { const d = (graph.nodes[i].x - cf.x) ** 2 + (graph.nodes[i].z - cf.z) ** 2; if (d < md) { md = d; best = i; } }
-          return best;
-        })();
-        const tIdx = (() => {
-          let best = -1; let md = Infinity;
-          for (let i = 0; i < graph.nodes.length; i++) { const d = (graph.nodes[i].x - ct.x) ** 2 + (graph.nodes[i].z - ct.z) ** 2; if (d < md) { md = d; best = i; } }
-          return best;
-        })();
-        if (s >= 0 && tIdx >= 0 && s !== tIdx) {
-          // Dijkstra (bounded graph, tiny) for idle wander + shuttle.
-          const n = graph.nodes.length;
-          const dist = new Float64Array(n).fill(Infinity);
-          const prevIdx = new Int32Array(n).fill(-1);
-          const vis = new Uint8Array(n);
-          dist[s] = 0;
-          for (let iter = 0; iter < n; iter++) {
-            let u = -1; let bestD = Infinity;
-            for (let i = 0; i < n; i++) if (!vis[i] && dist[i] < bestD) { bestD = dist[i]; u = i; }
-            if (u < 0 || u === tIdx) break;
-            vis[u] = 1;
-            for (const e of graph.adj[u]) if (!vis[e.to] && dist[u] + e.w < dist[e.to]) { dist[e.to] = dist[u] + e.w; prevIdx[e.to] = u; }
-          }
-          if (Number.isFinite(dist[tIdx])) {
-            const nodes = [];
-            for (let cur = tIdx; cur !== -1; cur = prevIdx[cur]) nodes.push(graph.nodes[cur]);
-            nodes.reverse();
-            const poly = [{ x: cf.x, z: cf.z }, ...nodes.slice(1, -1), { x: ct.x, z: ct.z }];
-            // Bounded check: poly stays inside asset supply if both ends were clamped and nodes were pre-filtered.
-            const legT = (phase % CREW_DEFAULT_DWELL_MS) / CREW_DEFAULT_DWELL_MS;
-            // Walk poly by length.
-            let total = 0;
-            const segs = [];
-            for (let i = 0; i + 1 < poly.length; i++) { const dx = poly[i + 1].x - poly[i].x, dz = poly[i + 1].z - poly[i].z; const l = Math.hypot(dx, dz); segs.push(l); total += l; }
-            if (total > 1e-6) {
-              let need = legT * total;
-              for (let i = 0; i < segs.length; i++) {
-                if (need <= segs[i]) {
-                  const a = poly[i], b = poly[i + 1];
-                  const u = segs[i] > 0 ? need / segs[i] : 0;
-                  const x = a.x + (b.x - a.x) * u;
-                  const z = a.z + (b.z - a.z) * u;
-                  const inside = bounds ? (x >= bounds.minX && x <= bounds.maxX && z >= bounds.minZ && z <= bounds.maxZ) : true;
-                  const fx = inside ? x : Math.max(bounds.minX, Math.min(bounds.maxX, x));
-                  const fz = inside ? z : Math.max(bounds.minZ, Math.min(bounds.maxZ, z));
-                  const heading = headingFor(b.x - a.x, b.z - a.z);
-                  return { x: fx, z: fz, moving: true, headingDeg: heading, legIndex: index, progress: (index + legT) / count, stationId: station.id ?? null };
-                }
-                need -= segs[i];
-              }
-            }
-          }
-        }
+      const cf = clampPoint({ x: station.x, z: station.z }, bounds);
+      const ct = clampPoint({ x: next.x, z: next.z }, bounds);
+      const key = `${crew.id}|${index}|${station.id ?? ''}>${next.id ?? ''}` +
+        `|${round1(cf.x)},${round1(cf.z)}|${round1(ct.x)},${round1(ct.z)}|${boundsKey(bounds)}`;
+      // ONE Dijkstra per leg per graph: the frame reads the memo below.
+      const route = cachedLegRoute(graph, key, () => buildLegRoute(graph, cf, ct));
+      if (route && route.poly) {
+        const legT = (phase % CREW_DEFAULT_DWELL_MS) / CREW_DEFAULT_DWELL_MS;
+        const at = pointOnLeg(route.poly, route.segs, route.total, legT);
+        const inside = bounds
+          ? (at.x >= bounds.minX && at.x <= bounds.maxX && at.z >= bounds.minZ && at.z <= bounds.maxZ)
+          : true;
+        const fx = inside ? at.x : Math.max(bounds.minX, Math.min(bounds.maxX, at.x));
+        const fz = inside ? at.z : Math.max(bounds.minZ, Math.min(bounds.maxZ, at.z));
+        return {
+          x: fx, z: fz, moving: true, headingDeg: at.headingDeg,
+          legIndex: index, progress: (index + legT) / count, stationId: station.id ?? null,
+        };
       }
     } catch { /* fallback to station hold on any routing error */ }
   }

@@ -618,6 +618,41 @@ function wireAssetPointer() {
 }
 
 /**
+ * Is the parent overlay actually painting this frame? Read-only, no layout.
+ * The parked/prewarm shell (display:none) answers false: the twin is loaded
+ * but not shown, so OPS work must not start yet.
+ */
+function twinOverlayPaints() {
+  try {
+    const fe = window.frameElement;
+    const rootEl = fe && fe.parentElement;
+    if (!rootEl) return true; // standalone page: always visible
+    const parked = !!(rootEl.classList && rootEl.classList.contains('parked'));
+    const raw = rootEl.style ? rootEl.style.opacity : '';
+    return overlayPaintsNow({
+      hidden: typeof rootEl.hasAttribute === 'function' ? rootEl.hasAttribute('hidden') : false,
+      prewarm: parked || !!(rootEl.classList && rootEl.classList.contains('prewarm')),
+      closing: !!(rootEl.classList && rootEl.classList.contains('closing')),
+      opacity: raw === '' || raw == null ? null : raw,
+    });
+  } catch { return true; }
+}
+
+/** Wait (bounded, timer-based: rAF may be suspended while parked) until the
+ * overlay paints. Resolves true when visible, false on timeout. */
+function waitForTwinVisible(timeoutMs = 8000) {
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    const tick = () => {
+      if (twinOverlayPaints()) { resolve(true); return; }
+      if (Date.now() - t0 >= timeoutMs) { resolve(false); return; }
+      setTimeout(tick, 150);
+    };
+    tick();
+  });
+}
+
+/**
  * Async Phase 02/03 UI boot. Runs after the twin/HUD exist and after
  * window.__ring2 is published; every await is wrapped so a failed registry or
  * fixture only console.warns (panel hidden, labels "—"), never a page error.
@@ -665,7 +700,17 @@ async function initTwinUi() {
   /* ---- Phase 05: spatial ops layer + WO/crew list -----------------------
    * Markers/crews project from the twin camera every frame; the list is the
    * text side of the same fixtures. Both are additive: a failure here leaves
-   * the Phase 02/03 UI exactly as it was. */
+   * the Phase 02/03 UI exactly as it was.
+   * OPS ON VISIBLE ONLY (owner): a hidden prewarm (parked/opacity 0) must not
+   * start the ops vectors, crew ticks or road graph — they belong to the
+   * visible site view. Wait for the first painted frame, then mount. */
+  if (registry) {
+    try { await waitForTwinVisible(); } catch { /* visibility probe is best-effort */ }
+    if (!twinOverlayPaints()) {
+      try { (window.__ring2opsGate = { mounted: false, reason: 'hidden-prewarm' }); } catch { /* probe cosmetic */ }
+      return;
+    }
+  }
   if (registry) {
     try {
       opsLayer = createTwinOpsLayer({

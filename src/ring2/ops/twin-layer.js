@@ -77,7 +77,37 @@ export function createTwinOpsLayer({
   let crewStates = [];
   let roadGraph = null;
   let supplyBounds = null;
-  ensureRoadGraph().then((g) => { roadGraph = g; }).catch(() => {});
+  /* ROAD GRAPH DEFERRAL (perf): the twin is already AT the site, but its
+   * first paint owns the boot budget — the vectors fetch + graph build wait
+   * for an idle slot after the first frame instead of competing with it.
+   * Crews hold their WO station until the graph lands (crewPositionAt's
+   * no-graph path), so a slow fetch never draws a diagonal or an error. */
+  let roadGraphRequested = false;
+  let roadGraphHandle = 0;
+  function loadRoadGraphIdle() {
+    roadGraphHandle = 0;
+    if (disposed || roadGraphRequested || roadGraph) return;
+    roadGraphRequested = true;
+    ensureRoadGraph()
+      .then((g) => {
+        if (disposed) return;
+        roadGraph = g;
+        try { refreshCrews(Date.now()); } catch { /* repaint is best-effort */ }
+      })
+      .catch(() => { roadGraphRequested = false; });
+  }
+  function scheduleRoadGraphIdle() {
+    if (disposed || roadGraphRequested || roadGraph) return;
+    // After the first paint: rAF -> idle -> fetch.
+    const idle = () => {
+      if (typeof requestIdleCallback === 'function') {
+        try { roadGraphHandle = requestIdleCallback(loadRoadGraphIdle, { timeout: 3000 }); return; } catch { /* fall through */ }
+      }
+      roadGraphHandle = setTimeout(loadRoadGraphIdle, 600);
+    };
+    try { requestAnimationFrame(() => setTimeout(idle, 0)); } catch { idle(); }
+  }
+  scheduleRoadGraphIdle();
 
   // ---- facility markers ---------------------------------------------------
   for (const anchor of facilities) {
@@ -378,6 +408,11 @@ export function createTwinOpsLayer({
 
   function dispose() {
     disposed = true;
+    if (roadGraphHandle) {
+      try { cancelIdleCallback(roadGraphHandle); } catch { /* not an idle handle */ }
+      try { clearTimeout(roadGraphHandle); } catch { /* not a timer */ }
+      roadGraphHandle = 0;
+    }
     layer.remove();
   }
 

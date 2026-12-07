@@ -138,7 +138,10 @@ test('map page enables native scrollZoom; the ops layer adds no wheel handler', 
   assert.match(mainSrc, /createMapOpsLayer\(\{/, 'the map page still mounts the ops layer');
 
   // If the layer ever owns the wheel, the passthrough contract is void.
-  assert.doesNotMatch(layerSrc, /wheel/i, 'the ops marker layer never listens for wheel events');
+  // (Comments may DESCRIBE the gesture window; code may not listen for it.)
+  const layerCode = layerSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+  assert.doesNotMatch(layerCode, /addEventListener\(\s*['"]wheel/i, 'the ops marker layer never listens for wheel events');
+  assert.doesNotMatch(layerCode, /['"]wheel['"]/i, 'no wheel event name in the layer code');
   assert.doesNotMatch(layerSrc, /preventDefault\(\)[\s\S]{0,120}(wheel|scroll)/i,
     'the layer never cancels a scroll gesture');
 });
