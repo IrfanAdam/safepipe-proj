@@ -17,6 +17,7 @@
 // [plan:2026-10-13_233337-ops3d-twin-work.md#phase-02]
 
 import './hud-assets.css';
+import { labelOf, isUnnamed } from './contract.js';
 
 const TIER_LABELS = Object.freeze({
   derived: 'DERIVED',
@@ -38,7 +39,7 @@ const fancy = (value) => String(value ?? '').replace(/_/g, ' ');
  * that lacks optional dims (h/w/d/r) — those simply drop out of the dims line.
  *
  * @param {object} record asset record (CONTRACT.md shape)
- * @returns {{title,subtitle,tierLabel,sourceLabel,coords,dims,key,nameSource}}
+ * @returns {{title,subtitle,tierLabel,sourceLabel,coords,dims,key,nameSource,unnamed}}
  */
 export function formatAsset(record) {
   const r = record ?? {};
@@ -64,7 +65,7 @@ export function formatAsset(record) {
   const subtitle = [cls ? cls.toUpperCase() : '—', kind].filter(Boolean).join(' · ');
 
   return {
-    title: String(r.name ?? r.key ?? '—'),
+    title: labelOf(r) ?? String(r.key ?? '—'),
     subtitle: subtitle || '—',
     tierLabel: TIER_LABELS[r.tier] ?? String(r.tier ?? '—').toUpperCase(),
     sourceLabel: SOURCE_LABELS[r.source] ?? String(r.source ?? '—').toUpperCase(),
@@ -72,6 +73,7 @@ export function formatAsset(record) {
     dims: dims.join(' · ') || '—',
     key: String(r.key ?? '—'),
     nameSource: r.nameSource ?? null,
+    unnamed: isUnnamed(r),
   };
 }
 

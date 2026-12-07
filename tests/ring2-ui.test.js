@@ -62,6 +62,36 @@ test('formatAsset: a nameless record falls back to its key, never an empty title
   assert.equal(panel.formatAsset(null).title, '—');
 });
 
+test('formatAsset: unnamed OSM features show Unnamed <class> · OSM <id>', () => {
+  const unnamed = registry.list.find((r) => r.nameSource === 'generated' && r.cls === 'building');
+  assert.ok(unnamed);
+  const f = panel.formatAsset(unnamed);
+  assert.equal(f.unnamed, true);
+  assert.equal(f.nameSource, 'generated');
+  assert.equal(f.title, `Unnamed ${unnamed.cls} · OSM ${unnamed.osmId}`);
+  assert.match(f.title, /^Unnamed building · OSM \d+$/);
+  assert.doesNotMatch(f.title, /^Building \d+/);
+  // A stale stored name cannot fabricate a human name in the panel either.
+  assert.equal(
+    panel.formatAsset({ ...unnamed, name: 'Building 178256665' }).title,
+    f.title,
+  );
+});
+
+test('formatAsset: named catalog structures and zones keep real labels', () => {
+  const tank = panel.formatAsset(sampleCatalog);
+  assert.equal(tank.unnamed, false);
+  assert.equal(tank.title, 'Crude tank 1');
+  assert.equal(tank.nameSource, 'catalog');
+
+  const zone = panel.formatAsset(registry.byKey.get('zone:containment-dyke'));
+  assert.equal(zone.title, 'Containment dyke');
+  assert.equal(zone.unnamed, false);
+  assert.match(zone.subtitle, /^ZONE · containment dyke/);
+  assert.equal(zone.tierLabel, 'APPROXIMATED');
+  assert.equal(zone.sourceLabel, 'BOARD');
+});
+
 test('filterAssets: matches name, key and kind case-insensitively', () => {
   const byKey = panel.filterAssets(registry, 'OSM:TANK:552000931');
   assert.equal(byKey.length, 1);

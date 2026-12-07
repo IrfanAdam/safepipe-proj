@@ -9,9 +9,10 @@
 // DOM.
 //
 // Precedence: solid hits (building / tank / structure) win; roads and paving
-// only resolve by their projected anchor when no solid proxy is hit, within
-// `maxPixels` of the pointer. That keeps a big paving polygon from stealing
-// a click that lands on a shed.
+// resolve by segment distance in screen space, so a click anywhere on a road
+// (not just its centroid) resolves within `maxPixels` (16 by default). Paving
+// also resolves from inside its ring. Keeping line hits second stops a big
+// yard polygon from stealing a click that lands on a shed.
 //
 // [plan:2026-10-13_233337-ops3d-twin-work.md#phase-02]
 
@@ -138,43 +139,133 @@ export function createAssetPicker({
     if (scene?.add) scene.add(mesh);
   }
 
-  // Roads + paving: nearest projected anchor fallback only.
+  // Roads + paving: screen-space segment hit-test (fallback only).
   const lineAssets = registry.list
-    .filter((record) => record.cls === 'road' || record.cls === 'paving')
-    .map((record) => ({
-      record,
-      world: new THREE.Vector3(record.x, (record.h ?? 0) / 2, record.z),
-    }));
+    .filter((record) => (record.cls === 'road' || record.cls === 'paving') &&
+      Array.isArray(record.pts) && record.pts.length >= 2)
+    .map((record) => {
+      const pts = record.pts;
+      const segments = [];
+      for (let i = 1; i < pts.length; i++) segments.push([pts[i - 1], pts[i]]);
+      if (record.cls === 'paving' && pts.length > 2) {
+        segments.push([pts[pts.length - 1], pts[0]]); // ring closes
+      }
+      return { record, pts, segments, ring: record.cls === 'paving' };
+    });
+  const roadAssets = lineAssets.filter((asset) => asset.record.cls === 'road');
+  const pavingAssets = lineAssets.filter((asset) => asset.record.cls === 'paving');
 
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const projected = new THREE.Vector3();
   const cameraSpace = new THREE.Vector3();
+  const screenA = { x: 0, y: 0, ok: false };
+  const screenB = { x: 0, y: 0, ok: false };
+  const tmpA = new THREE.Vector3();
+  const tmpB = new THREE.Vector3();
   let disposed = false;
+
+  /** Project a world point to CSS-pixel offsets from the pointer. */
+  function projectToScreen(vec, out, ndcX, ndcY, halfW, halfH) {
+    cameraSpace.copy(vec).applyMatrix4(camera.matrixWorldInverse);
+    if (cameraSpace.z >= -1e-6) { out.ok = false; return out; } // behind camera
+    projected.copy(vec).project(camera);
+    if (projected.z < -1 || projected.z > 1) { out.ok = false; return out; }
+    out.x = (projected.x - ndcX) * halfW;
+    out.y = (projected.y - ndcY) * halfH;
+    out.ok = true;
+    return out;
+  }
+
+  /** Closest point on segment AB (screen px) to the pointer at (0, 0). */
+  function segmentPixels(a, b) {
+    const abx = b.x - a.x;
+    const aby = b.y - a.y;
+    const denom = abx * abx + aby * aby;
+    const t = denom > 0
+      ? Math.max(0, Math.min(1, -(a.x * abx + a.y * aby) / denom))
+      : 0;
+    const cx = a.x + abx * t;
+    const cy = a.y + aby * t;
+    return { px: Math.hypot(cx, cy), t };
+  }
+
+  function pointInRing(pts, x, z) {
+    let inside = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [xi, zi] = pts[i];
+      const [xj, zj] = pts[j];
+      if (((zi > z) !== (zj > z)) && (x < ((xj - xi) * (z - zi)) / (zj - zi) + xi)) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  }
+
+  function worldAt(asset, segIndex, t) {
+    const [a, b] = asset.segments[segIndex];
+    return new THREE.Vector3(
+      a[0] + (b[0] - a[0]) * t,
+      0,
+      a[1] + (b[1] - a[1]) * t,
+    );
+  }
+
+  function bestOnAssets(assets, ndcX, ndcY, halfW, halfH) {
+    let best = null;
+    let bestPx = Infinity;
+    for (const asset of assets) {
+      for (let i = 0; i < asset.segments.length; i++) {
+        const [a, b] = asset.segments[i];
+        projectToScreen(tmpA.set(a[0], 0, a[1]), screenA, ndcX, ndcY, halfW, halfH);
+        if (!screenA.ok) continue;
+        projectToScreen(tmpB.set(b[0], 0, b[1]), screenB, ndcX, ndcY, halfW, halfH);
+        if (!screenB.ok) continue;
+        const { px, t } = segmentPixels(screenA, screenB);
+        if (px <= maxPixels && px < bestPx) {
+          bestPx = px;
+          best = { asset, segIndex: i, t, px };
+        }
+      }
+    }
+    return best;
+  }
 
   function nearestLineAsset(ndcX, ndcY) {
     if (!lineAssets.length) return null;
     const halfW = viewport.width / 2;
     const halfH = viewport.height / 2;
-    let best = null;
-    let bestPx = Infinity;
-    for (const asset of lineAssets) {
-      cameraSpace.copy(asset.world).applyMatrix4(camera.matrixWorldInverse);
-      if (cameraSpace.z >= -1e-6) continue; // behind the camera
-      projected.copy(asset.world).project(camera);
-      if (projected.z < -1 || projected.z > 1) continue;
-      const dx = (projected.x - ndcX) * halfW;
-      const dy = (projected.y - ndcY) * halfH;
-      const px = Math.hypot(dx, dy);
-      if (px <= maxPixels && px < bestPx) {
-        bestPx = px;
-        best = asset;
+
+    // Roads first: the network is more specific than a yard polygon.
+    let best = bestOnAssets(roadAssets, ndcX, ndcY, halfW, halfH);
+
+    if (!best) {
+      best = bestOnAssets(pavingAssets, ndcX, ndcY, halfW, halfH);
+      // Inside a ring: the pointer's ground point on the y=0 plane.
+      if (!best) {
+        const { origin, direction } = raycaster.ray;
+        if (Math.abs(direction.y) > 1e-6) {
+          const t = -origin.y / direction.y;
+          if (t > 0) {
+            const gx = origin.x + direction.x * t;
+            const gz = origin.z + direction.z * t;
+            for (const asset of pavingAssets) {
+              if (!asset.ring) continue;
+              if (pointInRing(asset.pts, gx, gz)) {
+                best = { asset, segIndex: -1, t: 0, px: 0, world: new THREE.Vector3(gx, 0, gz) };
+                break;
+              }
+            }
+          }
+        }
       }
     }
+
     if (!best) return null;
-    const distance = camera.position.distanceTo(best.world);
+    const world = best.world ?? worldAt(best.asset, best.segIndex, best.t);
+    const distance = camera.position.distanceTo(world);
     if (distance > maxDistanceM) return null;
-    return { key: best.record.key, record: best.record, distance };
+    return { key: best.asset.record.key, record: best.asset.record, distance };
   }
 
   function pick(ndcX, ndcY) {
@@ -221,5 +312,5 @@ export function createAssetPicker({
     lineAssets.length = 0;
   }
 
-  return { proxies, pick, setViewport, dispose };
+  return { proxies, pick, setViewport, dispose, maxPixels };
 }

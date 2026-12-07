@@ -31,6 +31,7 @@ import { buildRingHud } from './hud.js';
 import { loadRegistry } from './assets/registry.js';
 import { createAssetPicker } from './assets/pick.js';
 import { mountAssetPanel } from './assets/panel.js';
+import { labelOf } from './assets/contract.js';
 import { createTimeFeed } from './time/feed.js';
 import { mountTimeBar } from './time/hud-time.js';
 import { WORK_ORDERS } from './time/work-orders.js';
@@ -404,7 +405,7 @@ function selectAsset(key) {
     timeBar?.selectAsset?.(record);
     return {
       key: record.key,
-      title: record.name,
+      title: labelOf(record),
       cls: record.cls,
       tier: record.tier,
       source: record.source,
@@ -434,7 +435,7 @@ function pickAt(clientX, clientY) {
     assetPanel?.show?.(hit.record);
     setAssetHighlight(hit.record);
     timeBar?.selectAsset?.(hit.record);
-    return { key: hit.key, title: hit.record?.name ?? null, distance: hit.distance };
+    return { key: hit.key, title: labelOf(hit.record), distance: hit.distance };
   } catch {
     return null;
   }

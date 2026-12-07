@@ -1,17 +1,18 @@
 // src/ring2/assets/registry.js — stable, named asset index (Phase 02 Task 2).
 //
 // Pure: no DOM and no three.js. The registry is the single lookup for the
-// twin's pickable assets — one record per OSM massing feature (2,266) plus
-// every dims.js catalog structure (42). Records are validated here so a
-// duplicate key or a missing name/bounds fails loudly at load, not in a
-// picker three frames later.
+// twin's pickable assets — one record per OSM massing feature (2,266), every
+// dims.js catalog structure (42) and every dims-derived zone (9). Records are
+// validated here so a duplicate key, a missing name/bounds, a line asset
+// without its polyline, or a zone without provenance fails loudly at load,
+// not in a picker three frames later.
 //
 // [plan:2026-10-13_233337-ops3d-twin-work.md#phase-02]
 
 export const ASSET_KEYS_URL = '/data/sangachal-assets.json';
 
-const CLASSES = new Set(['building', 'tank', 'road', 'paving', 'structure']);
-const NAME_SOURCES = new Set(['osm', 'catalog']);
+const CLASSES = new Set(['building', 'tank', 'road', 'paving', 'structure', 'zone']);
+const NAME_SOURCES = new Set(['osm', 'catalog', 'generated']);
 const TIERS = new Set(['derived', 'reconstructed', 'approximated']);
 const SOURCES = new Set(['osm', 'board']);
 
@@ -69,6 +70,35 @@ function assertRecord(record, index) {
         !record.key.startsWith(`${assetKeyFor(record.cls, record.osmId)}#`)) {
       throw new Error(`${where}: key does not match cls/osmId`);
     }
+    if (record.nameSource === 'generated') {
+      const honest = `Unnamed ${record.cls} · OSM ${record.osmId}`;
+      if (record.name !== honest) {
+        throw new Error(`${where}: generated label must read "${honest}"`);
+      }
+    }
+  }
+
+  if (record.cls === 'road' || record.cls === 'paving') {
+    if (!Array.isArray(record.pts) || record.pts.length < 2) {
+      throw new Error(`${where}: ${record.cls} record without polyline pts`);
+    }
+  }
+  if (record.pts !== undefined) {
+    if (!Array.isArray(record.pts)) throw new Error(`${where}: pts must be an array`);
+    for (const pt of record.pts) {
+      if (!Array.isArray(pt) || pt.length !== 2 ||
+          !Number.isFinite(pt[0]) || !Number.isFinite(pt[1])) {
+        throw new Error(`${where}: pts entry is not a finite [x, z] pair`);
+      }
+    }
+  }
+
+  if (record.cls === 'zone') {
+    if (record.source !== 'board') throw new Error(`${where}: zone must be catalog-sourced`);
+    if (!Number.isFinite(record.r) || record.r <= 0) throw new Error(`${where}: zone needs r > 0`);
+    if (typeof record.derivedFrom !== 'string' || !record.derivedFrom.trim()) {
+      throw new Error(`${where}: zone without derivedFrom provenance`);
+    }
   }
 }
 
@@ -110,9 +140,12 @@ export function buildRegistry(records, dims = null) {
   const stats = {
     total: list.length,
     osm: bySource.osm ?? 0,
-    catalog: bySource.board ?? 0,
+    board: bySource.board ?? 0,
+    catalog: byClass.structure ?? 0,
+    zones: byClass.zone ?? 0,
     named: byNameSource.osm ?? 0,
-    generated: byNameSource.catalog ?? 0,
+    generated: byNameSource.generated ?? 0,
+    catalogLabels: byNameSource.catalog ?? 0,
     byClass,
     byTier,
     byNameSource,

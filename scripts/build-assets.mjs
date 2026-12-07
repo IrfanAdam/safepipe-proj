@@ -9,15 +9,22 @@
 //
 //   { meta, records: [ ...asset records... ] }
 //
-// Assets are *catalog labels*, not invented real names. Name precedence is
-// name:en > name > ref > a generated label. Generated labels are stamped
-// nameSource 'catalog' — never 'osm' — so the registry cannot claim a
-// generated name was surveyed. OSM polygon geometry stays out of the file:
-// each record keeps a centroid (x, z, lat, lon), bounds, and where known
-// h/w/d/r; consumers can join the massing sidecar for the polygons.
+// Names are either surveyed (name:en > name > ref, nameSource 'osm'), given
+// by the dims.js catalog (nameSource 'catalog'), or generated. A generated
+// label reads `Unnamed <class> · OSM <id>` and is stamped nameSource
+// 'generated' — it never claims 'osm', so the registry cannot pretend an
+// unnamed way was surveyed. OSM polygon geometry stays out of the file,
+// except line assets: roads keep their polyline `pts` and paving keeps its
+// ring `pts` so the picker can hit a mid-road click instead of a centroid.
 //
-// Keys follow ../CONTRACT.md: osm:building:<id>, osm:tank:<id>,
-// osm:road:<id>, osm:paving:<id>, t0:<slug>. A handful of OSM ways carry
+// Zones come only from geometry the twin already builds: dims.js PERIMETER
+// (containment dyke), FLARE.clearanceR (safety-clearance ring) and the
+// crude/EOP tank bunds (dia/2 + bundOffset). Each zone stamps tier + source
+// + derivedFrom; no zone is invented, and src/ops3d/zones.js is not a source
+// (its decals live in the old ops3d scene units, not Ring-2 world metres).
+//
+// Keys follow CONTRACT.md (src/ring2/assets): osm:building:<id>, osm:tank:<id>,
+// osm:road:<id>, osm:paving:<id>, t0:<slug>, zone:<slug>. A handful of OSM ways carry
 // more than one distinct footprint ring (the massing builder keeps them on
 // purpose), so the second and later rings get a stable "#2"/"#3" suffix.
 // The base key always belongs to the first ring in sidecar order.
@@ -32,7 +39,7 @@ import { polygonCentroid } from '../src/ring2/facilities/massing-rules.js';
 import {
   TIER,
   CRUDE_TANK, EOP_TANK, CONDENSATE_TANK, OFFSPEC_TANK, GAS_SPHERES,
-  OIL_TRAIN, GAS_TRAIN, RACK, HALLS, FLARE, ADMIN_BLOCK, CAMP,
+  OIL_TRAIN, GAS_TRAIN, RACK, HALLS, FLARE, ADMIN_BLOCK, CAMP, PERIMETER,
 } from '../src/ring2/facilities/dims.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -68,17 +75,17 @@ function osmName(tags) {
 }
 
 const NOUN = {
-  building: 'Building',
-  tank: 'Storage tank',
-  road: 'Road',
-  paving: 'Paving',
-  structure: 'Structure',
+  building: 'building',
+  tank: 'tank',
+  road: 'road',
+  paving: 'paving',
+  structure: 'structure',
 };
 
-function generatedLabel(cls, kind, id) {
-  const noun = NOUN[cls] ?? 'Asset';
-  const detail = cls === 'road' && kind ? `${kind} ` : '';
-  return `${noun} ${detail}${id}`.replace(/\s+/g, ' ').trim();
+/** Honest label for an unnamed OSM feature: `Unnamed <class> · OSM <id>`. */
+function generatedLabel(cls, id) {
+  const noun = NOUN[cls] ?? 'asset';
+  return `Unnamed ${noun} · OSM ${id}`;
 }
 
 /* ---------------- geometry helpers ---------------- */
@@ -145,10 +152,10 @@ function uniqueKey(cls, osmId) {
   return seen === 1 ? base : `${base}#${seen}`;
 }
 
-function osmRecord({ cls, kind, id, x, z, bounds, h, w, d, r, tier }) {
+function osmRecord({ cls, kind, id, x, z, bounds, h, w, d, r, tier, pts }) {
   const tags = tagsOf(id);
   const named = osmName(tags);
-  const name = named.name ?? generatedLabel(cls, kind, id);
+  const name = named.name ?? generatedLabel(cls, id);
   const geo = worldToGeo(x, z);
   const key = uniqueKey(cls, id);
   const record = {
@@ -157,7 +164,7 @@ function osmRecord({ cls, kind, id, x, z, bounds, h, w, d, r, tier }) {
     cls,
     kind,
     name,
-    nameSource: named.name ? 'osm' : 'catalog',
+    nameSource: named.name ? 'osm' : 'generated',
     tier,
     source: 'osm',
     osmId: id,
@@ -170,6 +177,7 @@ function osmRecord({ cls, kind, id, x, z, bounds, h, w, d, r, tier }) {
   if (w != null) record.w = r1(w);
   if (d != null) record.d = r1(d);
   if (r != null) record.r = r1(r);
+  if (pts) record.pts = pts.map(([px, pz]) => [r1(px), r1(pz)]);
   record.bounds = bounds;
   return record;
 }
@@ -202,7 +210,7 @@ for (const rd of massing.roads ?? []) {
   const bounds = boundsOfPts(pts, (rd.w ?? 0) / 2);
   records.push(osmRecord({
     cls: 'road', kind: rd.cls ?? 'unclassified', id: rd.id,
-    x: cx, z: cz, bounds, w: rd.w, tier: rd.tier,
+    x: cx, z: cz, bounds, w: rd.w, tier: rd.tier, pts,
   }));
 }
 
@@ -215,7 +223,7 @@ for (const pv of massing.paving ?? []) {
     cls: 'paving', kind: pv.kind ?? 'industrial', id: pv.id,
     x: cx, z: cz, bounds,
     w: bounds.maxX - bounds.minX, d: bounds.maxZ - bounds.minZ,
-    tier: pv.tier,
+    tier: pv.tier, pts,
   }));
 }
 
@@ -418,9 +426,87 @@ for (let row = 0; row < CAMP.rows; row++) {
   }
 }
 
+/* ---------------- zones (dims.js only — never invented) ---------------- */
+
+const zoneRecords = [];
+
+/**
+ * A zone is circular ground geometry the twin already draws (dyke ring,
+ * clearance ring, tank bund). `derivedFrom` is mandatory: it names the dims
+ * constant and the board/derivation behind it so ops can audit provenance.
+ */
+function zoneRecord({ slug, name, kind, x, z, r, tier, derivedFrom }) {
+  const geo = worldToGeo(x, z);
+  zoneRecords.push({
+    key: `zone:${slug}`,
+    id: slug,
+    cls: 'zone',
+    kind,
+    name,
+    nameSource: 'catalog',
+    tier,
+    source: 'board',
+    x: r1(x),
+    z: r1(z),
+    lat: Number(geo.lat.toFixed(7)),
+    lon: Number(geo.lon.toFixed(7)),
+    r: r1(r),
+    bounds: around(x, z, r),
+    derivedFrom,
+  });
+}
+
+/* Containment dyke: perimeter.js draws it centred on the site pin; radius
+ * back-computed from the board's 688 ha footprint [board:F2]. */
+zoneRecord({
+  slug: 'containment-dyke',
+  name: 'Containment dyke',
+  kind: 'containment_dyke',
+  x: 0, z: 0, r: PERIMETER.dykeR,
+  tier: PERIMETER.tier,
+  derivedFrom: 'dims.js PERIMETER.dykeR — ring radius from 688 ha (F2): r = √(688e4/π)',
+});
+
+/* Flare safety-clearance ring: flare.js draws RingGeometry(clearanceR) at the
+ * SE stack anchor; radius ≈ 1.6 × stack height [approx]. */
+zoneRecord({
+  slug: 'flare-clearance',
+  name: 'Flare safety clearance',
+  kind: 'safety_clearance',
+  x: FLARE.anchor.x, z: FLARE.anchor.z, r: FLARE.clearanceR,
+  tier: FLARE.tierPlacement,
+  derivedFrom: 'dims.js FLARE.clearanceR — 175 m ≈ 1.6 × 107 m stack height [approx]',
+});
+
+/* Tank bunds: secondary containment the tanks.js builder draws at
+ * dia/2 + bundOffset for the dims-declared crude and EOP shells. */
+CRUDE_TANK.seeds.forEach((seed, i) => {
+  const { x, z } = geoToWorld(seed.lat, seed.lon);
+  zoneRecord({
+    slug: `tank-bund-crude-${i + 1}`,
+    name: `Crude tank ${i + 1} bund`,
+    kind: 'tank_bund',
+    x, z, r: CRUDE_TANK.dia / 2 + CRUDE_TANK.bundOffset,
+    tier: CRUDE_TANK.tier,
+    derivedFrom: 'dims.js CRUDE_TANK — dia 96.5 m / 2 + bundOffset 12 m',
+  });
+});
+for (let i = 0; i < EOP_TANK.count; i++) {
+  zoneRecord({
+    slug: `tank-bund-eop-${i + 1}`,
+    name: `EOP tank ${i + 1} bund`,
+    kind: 'tank_bund',
+    x: EOP_TANK.anchor.x + i * EOP_TANK.rowSpacing, z: EOP_TANK.anchor.z,
+    r: EOP_TANK.dia / 2 + EOP_TANK.bundOffset,
+    tier: EOP_TANK.tier,
+    derivedFrom: 'dims.js EOP_TANK — dia 30 m / 2 + bundOffset 6 m',
+  });
+}
+
 /* ---------------- stats + output ---------------- */
 
 records.push(...catalog);
+records.push(...zoneRecords);
 
 const tally = (field) => {
   const out = {};
@@ -436,14 +522,20 @@ const byKind = {};
 for (const record of records) byKind[record.kind] = (byKind[record.kind] ?? 0) + 1;
 
 const osmCount = records.filter((r) => r.source === 'osm').length;
-const catalogCount = records.filter((r) => r.source === 'board').length;
+const boardCount = records.filter((r) => r.source === 'board').length;
+const structureCount = records.filter((r) => r.cls === 'structure').length;
+const zoneCount = records.filter((r) => r.cls === 'zone').length;
+const namedCount = records.filter((r) => r.nameSource === 'osm').length;
+const generatedCount = records.filter((r) => r.nameSource === 'generated').length;
+const catalogLabelCount = records.filter((r) => r.nameSource === 'catalog').length;
 
 const payload = {
   meta: {
     crs: 'EPSG:4326',
     units: 'metres (world: +x east, +z south of site pin)',
     site: { lat: SANGACHAL.lat, lon: SANGACHAL.lon },
-    generated: new Date().toISOString(),
+    // Deterministic output: no wall-clock field, so two runs are byte-equal.
+    generated_from: 'public/data/sangachal-massing.json + public/data/osm-sangachal.json + src/ring2/facilities/dims.js',
     source: {
       massing: 'public/data/sangachal-massing.json',
       rawOsm: 'public/data/osm-sangachal.json',
@@ -454,28 +546,32 @@ const payload = {
     attribution: ATTRIBUTION,
     naming: {
       precedence: 'name:en > name > ref > generated label',
-      nameSource: "tag-derived names are 'osm'; generated labels and dims catalog names are 'catalog' — a generated label never claims a survey",
+      nameSource: "tag-derived names are 'osm'; dims catalog names are 'catalog'; unnamed OSM features get 'generated' and read `Unnamed <class> · OSM <id>` — a generated label never claims a survey",
     },
     keys: {
       osm: 'osm:<cls>:<osmId>',
       catalog: 't0:<slug>',
+      zone: 'zone:<slug>',
       duplicate_rings: 'a way with several distinct footprint rings keeps the base key on its first ring; later rings get #2/#3',
     },
     counts: {
       total: records.length,
       osm: osmCount,
-      catalog: catalogCount,
+      board: boardCount,
+      structures: structureCount,
+      zones: zoneCount,
       sidecar_features: 2266,
       byClass,
       byTier,
       byNameSource,
       bySource,
-      named: records.filter((r) => r.nameSource === 'osm').length,
-      generated: records.filter((r) => r.nameSource === 'catalog').length,
+      named: namedCount,
+      generated: generatedCount,
+      catalog_labels: catalogLabelCount,
     },
     duplicate_ring_ids: duplicatedIds,
-    geometry: 'centroid + bounds + h/w/d/r only; full polygons stay in sangachal-massing.json',
-    extra_fields: ['rotY (rack corridors only)'],
+    geometry: 'centroid + bounds + h/w/d/r for solids; roads keep polyline `pts`, paving keeps ring `pts`; zones are circles (r) with derivedFrom provenance. Full building/tank polygons stay in sangachal-massing.json',
+    extra_fields: ['rotY (rack corridors only)', 'pts (road polyline / paving ring)', 'derivedFrom (zones only)'],
   },
   records,
 };
@@ -483,5 +579,4 @@ const payload = {
 mkdirSync(join(ROOT, 'public', 'data'), { recursive: true });
 writeFileSync(OUT_PATH, JSON.stringify(payload));
 
-const named = records.filter((r) => r.nameSource === 'osm').length;
-console.log(`sangachal-assets.json: ${records.length} records (${osmCount} OSM + ${catalogCount} catalog; ${named} surveyed names, ${records.length - named} catalog labels)`);
+console.log(`sangachal-assets.json: ${records.length} records (${osmCount} OSM + ${structureCount} catalog structures + ${zoneCount} zones; ${namedCount} surveyed names, ${generatedCount} generated, ${catalogLabelCount} catalog labels)`);

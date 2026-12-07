@@ -1,9 +1,12 @@
 // tests/ring2-assets.test.js — Phase 02 Task 2 named asset registry + picker.
 //
 // Pins the asset contract: 2,266 OSM massing features + 42 dims.js catalog
-// structures resolve to unique named records; registry validation rejects
-// duplicate keys; the picker hits a known tank/building through invisible
-// InstancedMesh proxies and spends zero visible draw calls.
+// structures + 9 dims-derived zones resolve to unique named records; registry
+// validation rejects duplicate keys, line assets without polylines, zones
+// without provenance and generated names that impersonate a survey. The
+// picker hits a known tank/building through invisible InstancedMesh proxies,
+// resolves a mid-road point by line segment (not the stored centroid), and
+// honours the 16 px line tolerance.
 //
 // [plan:2026-10-13_233337-ops3d-twin-work.md#phase-02]
 
@@ -15,6 +18,11 @@ import {
   buildRegistry, loadRegistry, assetKeyFor, ASSET_KEYS_URL,
 } from '../src/ring2/assets/registry.js';
 import { createAssetPicker } from '../src/ring2/assets/pick.js';
+import {
+  ASSET_CONTRACT_VERSION, resolveAsset, resolveAssets, requireAsset,
+  anchorOf, geometryOf, labelOf, isUnnamed, provenanceOf, describeAsset,
+  listByClass, countsByClass,
+} from '../src/ring2/assets/contract.js';
 
 const readJson = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 const payload = readJson('../public/data/sangachal-assets.json');
@@ -42,6 +50,18 @@ const CATALOG_KINDS = {
   camp_unit: 10,
 };
 
+const ZONE_KEYS = [
+  'zone:containment-dyke',
+  'zone:flare-clearance',
+  'zone:tank-bund-crude-1',
+  'zone:tank-bund-crude-2',
+  'zone:tank-bund-crude-3',
+  'zone:tank-bund-eop-1',
+  'zone:tank-bund-eop-2',
+  'zone:tank-bund-eop-3',
+  'zone:tank-bund-eop-4',
+];
+
 const registry = buildRegistry(records);
 
 test('massing sidecar still carries 2,266 features', () => {
@@ -51,15 +71,22 @@ test('massing sidecar still carries 2,266 features', () => {
   assert.equal(total, 2266);
 });
 
-test('registry = 2,266 OSM features + 42 catalog structures', () => {
-  assert.equal(registry.list.length, 2266 + 42);
+test('registry = 2,266 OSM features + 42 catalog structures + 9 zones', () => {
+  assert.equal(registry.list.length, 2266 + 42 + 9);
+  assert.equal(registry.stats.total, 2317);
   assert.equal(registry.stats.osm, 2266);
   assert.equal(registry.stats.catalog, 42);
+  assert.equal(registry.stats.zones, 9);
   assert.deepEqual(registry.stats.byClass, {
-    building: 968, tank: 108, road: 1097, paving: 93, structure: 42,
+    building: 968, tank: 108, road: 1097, paving: 93, structure: 42, zone: 9,
   });
-  assert.equal(registry.stats.byTier.reconstructed, 6); // 4 EOP + condensate + offspec
-  assert.equal(registry.stats.named + registry.stats.generated, 2308);
+  assert.equal(registry.stats.byTier.reconstructed, 10); // 4 EOP + condensate + offspec + 4 EOP bunds
+  assert.equal(registry.stats.named, 98);
+  assert.equal(registry.stats.generated, 2168);
+  assert.equal(registry.stats.catalogLabels, 51); // 42 structures + 9 zones
+  assert.equal(registry.stats.named + registry.stats.generated + registry.stats.catalogLabels, 2317);
+  assert.equal(payload.meta.counts.total, 2317);
+  assert.equal(payload.meta.counts.zones, 9);
 });
 
 test('every key is unique and every record carries the contract fields', () => {
@@ -69,7 +96,7 @@ test('every key is unique and every record carries the contract fields', () => {
     for (const field of ['key', 'id', 'cls', 'kind', 'name', 'nameSource', 'tier', 'source']) {
       assert.ok(record[field] !== undefined && record[field] !== '', `${record.key}: ${field}`);
     }
-    assert.ok(['osm', 'catalog'].includes(record.nameSource), `${record.key}: nameSource`);
+    assert.ok(['osm', 'catalog', 'generated'].includes(record.nameSource), `${record.key}: nameSource`);
     assert.ok(['derived', 'reconstructed', 'approximated'].includes(record.tier), `${record.key}: tier`);
     assert.ok(['osm', 'board'].includes(record.source), `${record.key}: source`);
     assert.ok(record.name.trim().length > 0, `${record.key}: name`);
@@ -88,17 +115,18 @@ test('generated labels never masquerade as surveyed names', () => {
     assert.equal(record.nameSource, 'catalog', record.key);
     assert.equal(record.source, 'board', record.key);
   }
-  // A generated OSM label must not claim source osm.
-  const generatedOsm = records.filter((r) => r.source === 'osm' && r.nameSource === 'catalog');
-  assert.ok(generatedOsm.length > 2000);
+  // Generated OSM labels say Unnamed + class + OSM id — nothing human-sounding.
+  const generatedOsm = records.filter((r) => r.source === 'osm' && r.nameSource === 'generated');
+  assert.equal(generatedOsm.length, 2168);
   for (const record of generatedOsm) {
-    assert.match(record.name, /^(Building|Storage tank|Road|Paving)\b/, record.key);
-    assert.match(record.name, /\d+$/, `${record.key}: expected generated label with id`);
+    assert.equal(record.name, `Unnamed ${record.cls} · OSM ${record.osmId}`, record.key);
+    assert.match(record.name, /^Unnamed (building|tank|road|paving) · OSM \d+$/, record.key);
+    assert.doesNotMatch(record.name, /^(Building|Storage tank|Road|Paving)\b/, record.key);
   }
   // Named OSM records keep the surveyed string and say so; generated ones
   // only exist where the raw way has no name/name:en/ref tag.
   const namedOsm = records.filter((r) => r.source === 'osm' && r.nameSource === 'osm');
-  assert.ok(namedOsm.length > 0);
+  assert.equal(namedOsm.length, 98);
   for (const record of namedOsm) {
     const tags = rawTags.get(record.osmId) ?? {};
     const expected = ['name:en', 'name', 'ref']
@@ -169,42 +197,97 @@ test('catalog structures: 42 t0 keys, names, bounds and dims tiers', () => {
   assert.ok(Number.isFinite(byKey.get('t0:rack-main-1').rotY));
 });
 
-test('buildRegistry rejects duplicate keys and malformed records', () => {
-  assert.throws(() => buildRegistry([...records, records[0]]), /duplicate key/);
-  const noName = { ...records[0] };
-  delete noName.name;
-  assert.throws(() => buildRegistry([noName]), /missing required field "name"/);
-  const badBounds = { ...records[0], bounds: { ...records[0].bounds, maxX: -1e9 } };
-  assert.throws(() => buildRegistry([badBounds]), /inverted bounds/);
-  const badKey = { ...records[0], key: 'osm:tank:1' };
-  assert.throws(() => buildRegistry([badKey]), /key does not match/);
+/* ---------------- zones ---------------- */
+
+test('zones exist only where dims.js already draws geometry', () => {
+  const zones = records.filter((r) => r.cls === 'zone');
+  assert.equal(zones.length, 9);
+  assert.deepEqual(zones.map((r) => r.key).sort(), [...ZONE_KEYS].sort());
+  assert.ok(zones.every((r) => !/^Unnamed/.test(r.name)), 'zones carry dims labels');
+
+  for (const zone of zones) {
+    assert.equal(zone.source, 'board', zone.key);
+    assert.equal(zone.nameSource, 'catalog', zone.key);
+    assert.equal(zone.osmId, undefined, zone.key);
+    assert.ok(Number.isFinite(zone.r) && zone.r > 0, `${zone.key}: r`);
+    assert.equal(typeof zone.derivedFrom, 'string', `${zone.key}: derivedFrom`);
+    assert.match(zone.derivedFrom, /dims\.js/, `${zone.key}: names its source`);
+    assert.match(zone.key, /^zone:[a-z0-9-]+$/, zone.key);
+    assert.ok(zone.bounds.minX <= zone.x && zone.x <= zone.bounds.maxX, zone.key);
+    assert.ok(zone.bounds.minZ <= zone.z && zone.z <= zone.bounds.maxZ, zone.key);
+  }
+
+  const byKey = new Map(zones.map((z) => [z.key, z]));
+  const dyke = byKey.get('zone:containment-dyke');
+  assert.equal(dyke.r, 1480); // dims.js PERIMETER.dykeR
+  assert.equal(dyke.x, 0);
+  assert.equal(dyke.z, 0);
+  assert.equal(dyke.tier, 'approximated');
+  assert.match(dyke.derivedFrom, /PERIMETER\.dykeR/);
+
+  const flare = byKey.get('zone:flare-clearance');
+  assert.equal(flare.r, 175); // dims.js FLARE.clearanceR
+  assert.equal(flare.x, 860);
+  assert.equal(flare.z, 560);
+  assert.match(flare.derivedFrom, /FLARE\.clearanceR/);
+
+  for (let i = 1; i <= 3; i++) {
+    const bund = byKey.get(`zone:tank-bund-crude-${i}`);
+    assert.equal(bund.kind, 'tank_bund');
+    assert.equal(bund.r, 60.3); // 96.5/2 + 12
+    assert.equal(bund.tier, 'derived');
+    assert.match(bund.derivedFrom, /CRUDE_TANK/);
+  }
+  for (let i = 1; i <= 4; i++) {
+    const bund = byKey.get(`zone:tank-bund-eop-${i}`);
+    assert.equal(bund.r, 21); // 30/2 + 6
+    assert.equal(bund.tier, 'reconstructed');
+    assert.match(bund.derivedFrom, /EOP_TANK/);
+  }
 });
 
-test('loadRegistry fetches the static asset JSON and builds the index', async () => {
-  const calls = [];
-  const fetchImpl = async (url) => {
-    calls.push(url);
-    return { ok: true, status: 200, json: async () => payload };
-  };
-  const loaded = await loadRegistry(fetchImpl);
-  assert.deepEqual(calls, [ASSET_KEYS_URL]);
-  assert.equal(loaded.list.length, 2308);
-  assert.equal(loaded.byKey.get('t0:flare-stack').name, 'Flare stack');
-  await assert.rejects(
-    () => loadRegistry(async () => ({ ok: false, status: 404, json: async () => ({}) })),
-    /HTTP 404/,
+test('buildRegistry rejects zones without provenance and line assets without pts', () => {
+  const zone = records.find((r) => r.cls === 'zone');
+  assert.throws(
+    () => buildRegistry([{ ...zone, derivedFrom: '' }]),
+    /zone without derivedFrom/,
+  );
+  const road = records.find((r) => r.cls === 'road');
+  const { pts, ...noPts } = road;
+  assert.throws(() => buildRegistry([noPts]), /without polyline pts/);
+  const generated = records.find((r) => r.nameSource === 'generated');
+  assert.throws(
+    () => buildRegistry([{ ...generated, name: 'Building 178256665' }]),
+    /generated label must read/,
   );
 });
 
-test('registry/picker are DOM-free and the registry is three-free', () => {
-  const registrySrc = readFileSync(new URL('../src/ring2/assets/registry.js', import.meta.url), 'utf8');
-  const pickSrc = readFileSync(new URL('../src/ring2/assets/pick.js', import.meta.url), 'utf8');
-  for (const src of [registrySrc, pickSrc]) {
-    assert.ok(!/document\./.test(src), 'no document access');
-    assert.ok(!/window\./.test(src), 'no window access');
-    assert.ok(!/HTMLElement/.test(src), 'no DOM types');
+/* ---------------- line geometry ---------------- */
+
+test('roads and paving retain polyline/ring geometry from the massing sidecar', () => {
+  const roads = records.filter((r) => r.cls === 'road');
+  const paving = records.filter((r) => r.cls === 'paving');
+  assert.equal(roads.length, 1097);
+  assert.equal(paving.length, 93);
+  for (const record of roads) {
+    assert.ok(Array.isArray(record.pts), `${record.key}: pts`);
+    assert.ok(record.pts.length >= 2, `${record.key}: polyline`);
+    for (const [x, z] of record.pts) {
+      assert.ok(Number.isFinite(x) && Number.isFinite(z), record.key);
+    }
   }
-  assert.ok(!/from ['"]three['"]/.test(registrySrc), 'registry must stay three-free');
+  for (const record of paving) {
+    assert.ok(Array.isArray(record.pts) && record.pts.length >= 3, `${record.key}: ring`);
+  }
+  // Point-for-point provenance: the committed polyline is the sidecar's.
+  const byId = new Map(massing.roads.map((r) => [r.id, r]));
+  for (const record of roads.slice(0, 50)) {
+    assert.deepEqual(record.pts, byId.get(record.id).pts, record.key);
+  }
+  const roadPoints = roads.reduce((sum, r) => sum + r.pts.length, 0);
+  assert.equal(roadPoints, 8828);
+  assert.equal(paving.reduce((sum, r) => sum + r.pts.length, 0), 864);
+  assert.match(payload.meta.geometry, /polyline/);
 });
 
 /* ---------------- picker ---------------- */
@@ -230,6 +313,7 @@ test('picker proxies are invisible, non-rendering and cover every solid asset', 
   assert.equal(proxies.buildings.count, 968);
   assert.equal(proxies.tanks.count, 108);
   assert.equal(proxies.catalog.count, 42);
+  assert.equal(picker.maxPixels, 16, 'default line tolerance is 16 px');
 
   let visibleMeshes = 0;
   scene.traverse((object) => {
@@ -289,29 +373,121 @@ test('picker raycasts a known building through an invisible proxy', () => {
   picker.dispose();
 });
 
-test('roads/paving resolve by nearest projected anchor only when nothing solid is hit', () => {
+test('a mid-road point resolves — not just the stored centroid', () => {
   const solids = registry.list.filter((r) => ['building', 'tank', 'structure'].includes(r.cls));
-  const lines = registry.list.filter((r) => r.cls === 'road' || r.cls === 'paving');
-  let target = null;
-  let clearance = -Infinity;
-  for (const line of lines) {
-    const nearest = Math.min(...solids.map((r) => distance2D(line, r)));
-    if (nearest > clearance) { clearance = nearest; target = line; }
+  const roads = registry.list.filter((r) => r.cls === 'road' && r.pts.length >= 2);
+
+  // Pick the road whose longest-segment midpoint is farthest from the stored
+  // anchor and clear of solids, so the old anchor-only picker must miss it.
+  let best = null;
+  for (const road of roads) {
+    let segIndex = 1;
+    let bestLen = -1;
+    for (let i = 1; i < road.pts.length; i++) {
+      const len = distance2D(
+        { x: road.pts[i - 1][0], z: road.pts[i - 1][1] },
+        { x: road.pts[i][0], z: road.pts[i][1] },
+      );
+      if (len > bestLen) { bestLen = len; segIndex = i; }
+    }
+    const [a] = [road.pts[segIndex - 1]];
+    const b = road.pts[segIndex];
+    const mid = { x: (a[0] + b[0]) / 2, z: (a[1] + b[1]) / 2 };
+    const clearance = Math.min(...solids.map((r) => distance2D(mid, r)));
+    const anchorGap = distance2D(mid, road);
+    if (clearance >= 200 && anchorGap >= 200 && (!best || clearance > best.clearance)) {
+      best = { road, mid, clearance, anchorGap };
+    }
   }
-  assert.ok(clearance > 50, 'expected an isolated road/paving anchor');
+  assert.ok(best, 'expected a road with an isolated mid-segment point');
+  assert.ok(best.anchorGap > 200, 'mid-road point is far from the stored anchor');
 
-  const camera = cameraAbove(target.x, target.z, 500);
-  const picker = createAssetPicker({ registry, camera, maxPixels: 8 });
+  const camera = cameraAbove(best.mid.x, best.mid.z, 500);
+  const picker = createAssetPicker({ registry, camera });
   const hit = picker.pick(0, 0);
-  assert.ok(hit, 'expected the line asset fallback');
-  assert.equal(hit.key, target.key);
-  assert.ok(hit.record.cls === 'road' || hit.record.cls === 'paving');
-
-  // Same ray with a zero pixel tolerance misses: no solid proxy under it.
-  const strict = createAssetPicker({ registry, camera, maxPixels: 0 });
-  assert.equal(strict.pick(0.9, 0.9), null);
+  assert.ok(hit, 'expected a road hit at the mid-road point');
+  assert.equal(hit.record.cls, 'road');
+  assert.equal(hit.key, best.road.key);
+  assert.ok(hit.distance > 0 && Number.isFinite(hit.distance));
   picker.dispose();
-  strict.dispose();
+});
+
+test('paving resolves from inside its ring', () => {
+  const solids = registry.list.filter((r) => ['building', 'tank', 'structure'].includes(r.cls));
+  const pointInRing = (pts, x, z) => {
+    let inside = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [xi, zi] = pts[i];
+      const [xj, zj] = pts[j];
+      if (((zi > z) !== (zj > z)) && (x < ((xj - xi) * (z - zi)) / (zj - zi) + xi)) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  };
+  const paving = registry.list
+    .filter((r) => r.cls === 'paving' && r.pts.length >= 4)
+    .find((r) => pointInRing(r.pts, r.x, r.z) &&
+      Math.min(...solids.map((s) => distance2D(r, s))) > 100);
+  assert.ok(paving, 'expected a clear paving ring');
+
+  const camera = cameraAbove(paving.x, paving.z, 600);
+  const picker = createAssetPicker({ registry, camera, maxPixels: 0 });
+  const hit = picker.pick(0, 0);
+  assert.ok(hit, 'expected the paving ring under the pointer');
+  assert.equal(hit.key, paving.key);
+  picker.dispose();
+});
+
+test('line tolerance: 16 px by default, pixels are honoured', () => {
+  const cross = {
+    key: 'osm:road:900001',
+    id: 900001,
+    cls: 'road',
+    kind: 'service',
+    name: 'Unnamed road · OSM 900001',
+    nameSource: 'generated',
+    tier: 'approximated',
+    source: 'osm',
+    osmId: 900001,
+    x: 0, z: 0, lat: 40.2, lon: 49.48,
+    w: 6,
+    bounds: { minX: -200, minZ: -1, maxX: 200, maxZ: 1 },
+    pts: [[-200, 0], [200, 0]],
+  };
+  const local = buildRegistry([cross]);
+  const camera = cameraAbove(0, 0, 500);
+  const picker = createAssetPicker({ registry: local, camera });
+  assert.equal(picker.maxPixels, 16);
+
+  const centre = picker.pick(0, 0);
+  assert.equal(centre?.key, cross.key, 'centre of the road hits');
+
+  // Walk a ground offset along z (perpendicular to the road) and read back
+  // the screen-space offset it produces. ~10 px must hit, ~40 px must miss.
+  const halfH = 1080 / 2;
+  const pxFor = (dz) => {
+    const p = new THREE.Vector3(0, 0, dz).project(camera);
+    return Math.abs(p.y) * halfH;
+  };
+  let near = 0;
+  let edge = 0;
+  let out = 0;
+  for (let dz = 0.1; dz < 200; dz += 0.05) {
+    const px = pxFor(dz);
+    if (!near && px >= 10 && px <= 12) near = dz;
+    if (!edge && px >= 15 && px <= 15.9) edge = dz;
+    if (!out && px >= 20 && px <= 22) out = dz;
+    if (near && edge && out) break;
+  }
+  assert.ok(near > 0 && edge > near && out > edge, 'sampled all offsets');
+
+  const ndcY = (dz) => new THREE.Vector3(0, 0, dz).project(camera).y;
+  assert.equal(picker.pick(0, ndcY(near))?.key, cross.key, '~11 px from the centreline hits');
+  assert.equal(picker.pick(0, ndcY(edge))?.key, cross.key, '~15 px still hits');
+  assert.equal(picker.pick(0, ndcY(out)), null, '~21 px is outside the 16 px tolerance');
+
+  picker.dispose();
 });
 
 test('picker rejects invalid input and is idempotent on dispose', () => {
@@ -323,4 +499,126 @@ test('picker rejects invalid input and is idempotent on dispose', () => {
   picker.dispose();
   assert.equal(picker.pick(0, 0), null);
   assert.throws(() => createAssetPicker({ registry, camera: {} }), /camera required/);
+});
+
+/* ---------------- consumer contract ---------------- */
+
+test('contract: sim/ops resolve any asset by key, including named + zoned ones', () => {
+  assert.equal(ASSET_CONTRACT_VERSION, 2);
+
+  const namedOsm = records.find((r) => r.source === 'osm' && r.nameSource === 'osm');
+  const catalog = records.find((r) => r.key === 't0:crude-tank-1');
+  const zone = records.find((r) => r.key === 'zone:containment-dyke');
+
+  for (const record of [namedOsm, catalog, zone]) {
+    assert.equal(resolveAsset(registry, record.key), record);
+    assert.equal(requireAsset(registry, record.key), record);
+    assert.equal(resolveAsset(registry.list, record.key), record);
+    assert.equal(labelOf(record), record.name);
+    assert.equal(isUnnamed(record), false);
+    assert.deepEqual(anchorOf(record), {
+      x: record.x, z: record.z, lat: record.lat, lon: record.lon,
+    });
+  }
+
+  assert.equal(resolveAsset(registry, 'osm:building:does-not-exist'), null);
+  assert.equal(resolveAsset(registry, null), null);
+  assert.throws(() => requireAsset(registry, 'nope'), /unknown asset key/);
+  assert.deepEqual(
+    resolveAssets(registry, ['t0:flare-stack', 'nope', 't0:admin-block'])
+      .map((r) => r.key),
+    ['t0:flare-stack', 't0:admin-block'],
+  );
+});
+
+test('contract: geometry shapes match the record class', () => {
+  const road = records.find((r) => r.cls === 'road');
+  const paving = records.find((r) => r.cls === 'paving');
+  const tank = records.find((r) => r.cls === 'tank');
+  const building = records.find((r) => r.cls === 'building');
+  const zone = records.find((r) => r.key === 'zone:flare-clearance');
+
+  const gRoad = geometryOf(road);
+  assert.equal(gRoad.type, 'polyline');
+  assert.equal(gRoad.pts, road.pts);
+
+  const gPaving = geometryOf(paving);
+  assert.equal(gPaving.type, 'polygon');
+  assert.equal(gPaving.pts, paving.pts);
+
+  assert.deepEqual(geometryOf(tank), { type: 'circle', x: tank.x, z: tank.z, r: tank.r });
+  assert.deepEqual(geometryOf(zone), { type: 'circle', x: zone.x, z: zone.z, r: zone.r });
+
+  const gBuilding = geometryOf(building);
+  assert.equal(gBuilding.type, 'box');
+  assert.equal(gBuilding.w, building.w);
+  assert.equal(gBuilding.d, building.d);
+});
+
+test('contract: labels stay honest and provenance is explicit', () => {
+  const generated = records.find((r) => r.nameSource === 'generated');
+  const stale = { ...generated, name: 'Building 178256665' };
+  assert.equal(isUnnamed(generated), true);
+  assert.equal(labelOf(generated), `Unnamed ${generated.cls} · OSM ${generated.osmId}`);
+  assert.equal(labelOf(stale), `Unnamed ${generated.cls} · OSM ${generated.osmId}`);
+  assert.match(labelOf(generated), /^Unnamed (building|tank|road|paving) · OSM \d+$/);
+
+  const zone = records.find((r) => r.cls === 'zone');
+  const provenance = provenanceOf(zone);
+  assert.equal(provenance.source, 'board');
+  assert.equal(provenance.nameSource, 'catalog');
+  assert.match(provenance.derivedFrom, /dims\.js/);
+
+  const view = describeAsset(generated);
+  assert.equal(view.contract, 2);
+  assert.equal(view.unnamed, true);
+  assert.equal(view.name, generated.name);
+  assert.deepEqual(countsByClass(registry), registry.stats.byClass);
+  assert.equal(listByClass(registry, 'zone').length, 9);
+  assert.equal(listByClass(registry, 'tank').length, 108);
+});
+
+test('registry/contract/picker are DOM-free and the registry is three-free', () => {
+  const registrySrc = readFileSync(new URL('../src/ring2/assets/registry.js', import.meta.url), 'utf8');
+  const pickSrc = readFileSync(new URL('../src/ring2/assets/pick.js', import.meta.url), 'utf8');
+  const contractSrc = readFileSync(new URL('../src/ring2/assets/contract.js', import.meta.url), 'utf8');
+  for (const src of [registrySrc, pickSrc, contractSrc]) {
+    assert.ok(!/document\./.test(src), 'no document access');
+    assert.ok(!/window\./.test(src), 'no window access');
+    assert.ok(!/HTMLElement/.test(src), 'no DOM types');
+  }
+  assert.ok(!/from ['"]three['"]/.test(registrySrc), 'registry must stay three-free');
+  assert.ok(!/from ['"]three['"]/.test(contractSrc), 'contract must stay three-free');
+});
+
+test('loadRegistry fetches the static asset JSON and builds the index', async () => {
+  const calls = [];
+  const fetchImpl = async (url) => {
+    calls.push(url);
+    return { ok: true, status: 200, json: async () => payload };
+  };
+  const loaded = await loadRegistry(fetchImpl);
+  assert.deepEqual(calls, [ASSET_KEYS_URL]);
+  assert.equal(loaded.list.length, 2317);
+  assert.equal(loaded.byKey.get('t0:flare-stack').name, 'Flare stack');
+  assert.equal(loaded.byKey.get('zone:containment-dyke').r, 1480);
+  assert.equal(
+    loaded.byKey.get('osm:building:178256665').name,
+    'Unnamed building · OSM 178256665',
+  );
+  await assert.rejects(
+    () => loadRegistry(async () => ({ ok: false, status: 404, json: async () => ({}) })),
+    /HTTP 404/,
+  );
+});
+
+test('buildRegistry rejects duplicate keys and malformed records', () => {
+  assert.throws(() => buildRegistry([...records, records[0]]), /duplicate key/);
+  const noName = { ...records[0] };
+  delete noName.name;
+  assert.throws(() => buildRegistry([noName]), /missing required field "name"/);
+  const badBounds = { ...records[0], bounds: { ...records[0].bounds, maxX: -1e9 } };
+  assert.throws(() => buildRegistry([badBounds]), /inverted bounds/);
+  const badKey = { ...records[0], key: 'osm:tank:1' };
+  assert.throws(() => buildRegistry([badKey]), /key does not match/);
 });
