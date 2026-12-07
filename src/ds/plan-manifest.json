@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T15:47:19.883Z",
+  "generated": "2026-12-07T15:47:49.252Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -21,6 +21,15 @@
     "2026-12-07_134600-changelog-ds-parity.md"
   ],
   "commits": [
+    {
+      "sha": "fd21f74",
+      "full": "fd21f74ed6f148feb15c361d961e9d522072f169",
+      "date": "2026-12-07",
+      "time": "21:17",
+      "subject": "fix(ops): remove straight-line crew routes from map and twin [plan:2026-10-13_233337-ops3d-twin-work.md#phase-05]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-05"
+    },
     {
       "sha": "94957ed",
       "full": "94957ed58a40ca9e551295ddd2bee66c932a5548",
@@ -7729,19 +7738,6 @@
   "wip": [
     "package.json",
     "public/version.json",
-    "scripts/panels-probe.mjs",
-    "src/map/main.js",
-    "src/map/ops-markers.js",
-    "src/ring2/main.js",
-    "src/ring2/ops/crews.js",
-    "src/ring2/ops/ops-panel.js",
-    "src/ring2/ops/ops.css",
-    "src/ring2/ops/twin-layer.js",
-    "src/ring2/ops/workorders.js",
-    "tests/deploy-stamp.test.js",
-    "tests/helpers/panel-fake-dom.mjs",
-    "tests/ring2-ops-panels-min.test.js",
-    "tests/ring2-ops.test.js",
-    "tests/map-ops-markers.test.js"
+    "tests/deploy-stamp.test.js"
   ]
 }
