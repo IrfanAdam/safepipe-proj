@@ -163,10 +163,11 @@ test('the wheel listener does only the camera transition', () => {
   const band = slice(main, 'function installBandTakeover()', '/** Owner wheel preference');
   const wheel = band.slice(band.indexOf('const onWheel'), band.indexOf('window.addEventListener(\'wheel\', onWheel'));
   assert.ok(wheel.indexOf('noteScrollGesture()') < wheel.indexOf('const rate'), 'the gesture window is marked first');
-  // Per-tick reads are per-gesture caches, not fresh layout/projection.
-  assert.ok(wheel.includes('gestureProx(z)'), 'proximity is cached per gesture');
+  // Per-tick reads are per-gesture caches, not fresh layout/projection: the
+  // tick hands off to beginWheelGesture() (once per burst) and the per-frame
+  // writer; the onWheel body itself measures nothing.
+  assert.ok(wheel.includes('beginWheelGesture(e, z, dy)'), 'proximity/rect are cached once per burst');
   assert.ok(!wheel.includes('proximityInfo()'), 'no per-tick proximity projection');
-  assert.ok(wheel.includes('gestureRect()'), 'the container rect is cached per gesture');
   assert.ok(!wheel.includes('getBoundingClientRect()'), 'no forced layout per tick');
   // The heavy call sites still exist, but they are gated.
   assert.ok(!wheel.includes('onOpsSettle'), 'the wheel path never drives the ops gate (settle events do)');

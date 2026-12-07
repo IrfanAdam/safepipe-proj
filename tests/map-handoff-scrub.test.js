@@ -493,7 +493,12 @@ test('round-10 dive-start prewarm: early boot fires once per dive with no state 
   // display:none suspends rAF) with zero open-state side effects.
   const main = srcOf('../src/map/main.js');
   assert.ok(main.includes('function earlyBootTwin()'), 'dive-start boot exists');
-  assert.ok(main.includes('if (prox && prox.armed && centerBlendForZoom(z) > 0)'), 'takeover fires the boot on aimed mask-band engagement (never a world frame)');
+  // Owner hot-path rule 2026-12-07: the wheel takeover is camera-only; the
+  // intent boot now fires from the settled detail pass, never from a tick.
+  const takeover = main.slice(main.indexOf('function installBandTakeover()'), main.indexOf('function installWheelFlip('));
+  assert.ok(!takeover.includes('earlyBootTwin'), 'takeover never boots the twin');
+  assert.ok(main.includes('onScrollSettle('), 'a shared settle hook owns the deferred boot');
+  assert.ok(main.includes('prox && prox.armed && z >= Z_FAR_INTENT'), 'the deferred boot still requires armed intent (never a world frame)');
   assert.ok(
     main.includes('earlyTwinArmed || twinOpen'),
     'the boot fires once per dive and never under an open/staged twin',

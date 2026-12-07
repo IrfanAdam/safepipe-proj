@@ -174,8 +174,11 @@ test('the map writers ride the one law: arm on the mask edge, apply before the r
   // arms on the FIRST site-in-view tick, not on the mask band: every scroll
   // aims, with one arm snapshot and the zoom-keyed settle.
   assert.ok(main.includes('const t = centerSettleTargetFor(target);'), 'the band takeover carries the law');
-  assert.ok(main.includes('if (prox && prox.armed) {'), 'the takeover aims whenever the site is armed');
-  assert.ok(main.includes('if (prox.armed) {\n          noteCenterArm(prox, z);'), 'the driver arms on view, not on blend');
+  // Owner hot-path rule: the arm is captured once per burst, so the per-frame
+  // writer consults the cached gesture arm (g.armed), never a live projection.
+  assert.ok(main.includes('if (g.armed && !opsSiteMode) {'), 'the takeover aims whenever the site is armed');
+  assert.ok(main.includes('noteCenterArm(prox, z);'), 'the arm is captured (gesture start / settle)');
+  assert.ok(main.includes('if (prox.armed && !scrollBurstActive()) {'), 'the driver arms on view, not on blend');
   assert.ok(main.includes('armed: journeyArmed({ cursorNear, centerNear })'), 'one armed gate feeds every predicate');
   assert.ok(!/armed:\s*cursorNear \|\| centerNear \|\| inView/.test(main), 'being merely on screen is never intent');
   // Flights keep the camera: the law must never steer a programmatic flight.

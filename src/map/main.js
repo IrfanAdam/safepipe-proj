@@ -116,18 +116,30 @@ const SEL_KEY = 'ops3d-map-selected';
 const COUNTRY_CENTER = [47.6, 40.15];
 const COUNTRY_ZOOM = Z_MIN; // country home IS the journey floor — one source, never a matching literal
 const MAP_FLOOR = 1.0;
-// WHEEL-SPEED → WHEEL-FEEL (2026-12 rev): the first pass raised the native
-// rates to 1/150 + 1/50 to fix "extremely slow" site zoom, but the in-band
-// takeover applied each tick with duration 0, so one 100px notch wrote a
-// 0.67-zoom instant jump — stepped, not smooth (owner: "the scroll i mean").
-// Now: native wheel 1/240 and trackpad 1/70 keep the responsive gain, the
-// takeover caps a single event's step (TAKEOVER_STEP_MAX) and eases it over
-// TAKEOVER_EASE_MS, so a notch is a short glide instead of a jump and a burst
-// chains glides. MapLibre's own wheel lane already smooths over 200ms.
+// WHEEL-SPEED (owner rev 2026-12-07): one notch must be responsive but can
+// never read as a jump. The old 1/150 wheel rate asked for ~0.40 zoom on a
+// 100px notch and the handoff write could land 0.6667 at z11.8 in a single
+// frame. The rates are now 1/240 wheel / 1/70 trackpad AND every lane caps a
+// single notch at WHEEL_STEP_CAP (0.25); the takeover additionally eases the
+// remaining distance over ~150-200ms of frames instead of one duration-0
+// cut. These are the single source for BOTH lanes: the native scrollZoom
+// handler (wired below) and the band takeover (installBandTakeover) mirror
+// the same numbers, so speed never changes at the handoff seam.
 const WHEEL_ZOOM_RATE = 1 / 240;
 const TRACK_ZOOM_RATE = 1 / 70;
-const TAKEOVER_STEP_MAX = 0.25; // max zoom a single wheel event may request
-const TAKEOVER_EASE_MS = 170;   // glide time for that request (~150-200ms)
+// Per-notch depth ceiling shared by the camera lanes. A notch may ask for a
+// fraction of a level, never a whole band: the z11.5 handoff and z14 ceiling
+// laws stay exact, only the step cadence changes.
+const WHEEL_STEP_CAP = 0.25;
+// Eased handoff: fraction of the remaining distance applied per frame plus a
+// hard per-frame ceiling, so even a three-notch frame reads as motion, not a
+// cut (measured target: ~150-200ms to the goal at 60fps).
+const WHEEL_LERP_RATE = 0.32;
+const WHEEL_LERP_MAX_STEP = 0.12;
+// Owner scroll rule: detail work waits 180-220ms of no wheel (or a real
+// scrollend/zoomend) and then runs inside requestIdleCallback. The ops gate
+// itself (OPS_MIN_ZOOM = 12.8) is imported from scrolltrigger.js — one owner.
+const DETAIL_SETTLE_MS = 200;
 
 /* ============================ GESTURE WINDOW =============================
  * OWNER RULE: the wheel/zoom path does ONLY the camera transition. Nothing
@@ -137,8 +149,8 @@ const TAKEOVER_EASE_MS = 170;   // glide time for that request (~150-200ms)
  * heavy loader calls deferHeavyWhileScrolling() first, so a call site that
  * fires mid-gesture is queued (latest-wins per key, bounded) instead of
  * running — the warm still happens, it just cannot compete with the scroll.
- * The same window lets the per-tick reads (container rect, proximity) be
- * cached per gesture instead of re-measured on every tick. */
+ * The detail settle below (DETAIL_SETTLE_MS) shares the same rule: the
+ * gesture window gates the heavy loaders, the detail pass owns the reconcile. */
 const GESTURE_SETTLE_MS = 220;
 const GESTURE_QUEUE_MAX = 16;
 let gestureLastAt = 0;
@@ -168,9 +180,6 @@ function deferHeavyWhileScrolling(key, rerun) {
 /** Scroll settled: run the queued heavy jobs on idle (one slice, deduped). */
 function flushGestureQueue() {
   gestureFlushTimer = 0;
-  gestureProxCache = null;
-  gestureProxZoom = null;
-  gestureRectCache = null;
   if (settleRepaintPins) {
     settleRepaintPins = false;
     try { if (typeof positionDomPins === 'function' && mapRef) positionDomPins(mapRef); } catch { /* pins are cosmetic */ }
@@ -192,41 +201,15 @@ function flushGestureQueue() {
   setTimeout(run, 0);
 }
 
-/** A wheel event happened: extend the gesture window and drop the per-gesture
- * caches (rect/proximity are re-read once for the new gesture, never per
- * tick). Called by BOTH wheel lanes before any other work. */
+/** A wheel event happened: extend the gesture window. Called by BOTH wheel
+ * lanes before any other work, so every heavy loader queues for the settle. */
 function noteScrollGesture() {
   gestureLastAt = Date.now();
-  gestureProxCache = null;
-  gestureProxZoom = null;
-  gestureRectCache = null;
   if (gestureFlushTimer) clearTimeout(gestureFlushTimer);
   gestureFlushTimer = setTimeout(flushGestureQueue, GESTURE_SETTLE_MS + 10);
 }
 
-/* Per-gesture read caches: a forced layout (getBoundingClientRect) and the
- * proximity projection are measured ONCE per gesture (with a refresh per
- * integer zoom level, so the armed predicate still tracks the band), not on
- * every wheel tick. */
-let gestureRectCache = null;
-let gestureProxCache = null;
-let gestureProxZoom = null;
 let settleRepaintPins = false; // a gesture skipped the pin layout: paint on settle
-function gestureRect() {
-  if (gestureRectCache) return gestureRectCache;
-  try {
-    const node = mapRef && mapRef.getContainer ? mapRef.getContainer() : null;
-    gestureRectCache = node ? node.getBoundingClientRect() : null;
-  } catch { gestureRectCache = null; }
-  return gestureRectCache;
-}
-function gestureProx(z) {
-  const zl = Math.floor(+z);
-  if (gestureProxCache && gestureProxZoom === zl) return gestureProxCache;
-  try { gestureProxCache = proximityInfo(); } catch { gestureProxCache = null; }
-  gestureProxZoom = zl;
-  return gestureProxCache;
-}
 
 const errors = [];
 window.addEventListener('error', (e) => errors.push('ERR: ' + (e.message || e.error)));
@@ -2275,10 +2258,10 @@ function onNativeZoomStep(snap, source) {
     }
     const progress = zoomToProgress(z);
     // ZOOM-OUT WARM: arm the next lower viewport patch before the camera
-    // reaches it. Runs on every step (both directions; the function gates to
-    // actual outbound movement) so a recede, a wheel-out or an ease all warm
-    // the world the eye is about to see.
-    try { noteZoomDirection(z); } catch { /* outbound warm is best-effort */ }
+    // reaches it. Runs on settle only — a wheel burst must not fetch tiles.
+    if (!scrollBurstActive()) {
+      try { noteZoomDirection(z); } catch { /* outbound warm is best-effort */ }
+    }
     // ENCLOSURE ZOOM LOCK: the instant the live frame reaches the converged
     // handoff, seal both zoom bounds. From here the scroll is the PLANE's
     // scale (S), never the map's depth — wheel, pinch, keys and buttons all
@@ -2287,11 +2270,13 @@ function onNativeZoomStep(snap, source) {
       try { lockStagedZoomAtGate(); } catch { /* lock is best-effort */ }
     }
     scrubProgress = progress;
-    holdVectorWarm(source === 'native-zoomend' ? 'zoomend' : 'native-zoom');
+    // Vector/tile warm is detail: never inside a live wheel burst.
+    if (!scrollBurstActive()) holdVectorWarm(source === 'native-zoomend' ? 'zoomend' : 'native-zoom');
     // (2) FADE WHERE YOU ARE — zoom-keyed opacity at whatever center the
     // user sits on. Duration-0 paint so it never runs its own rhythm.
     const opacity = setSatScrubbed(satOpacityForZoom(z));
-    trackAndPrecache(progress);
+    // Precache ladders fetch: settle detail only.
+    if (!scrollBurstActive()) trackAndPrecache(progress);
     let dist = null;
     try {
       const c = mapRef.getCenter();
@@ -2331,14 +2316,17 @@ function onNativeZoomStep(snap, source) {
       // takes the frame.
       let proxUse = prox;
       try {
-        if (prox.armed) {
+        if (prox.armed && !scrollBurstActive()) {
+          // The takeover owns centre during a live wheel burst (it caches the
+          // arm at gesture start); never jump the camera from a zoom event
+          // the same gesture produced.
           noteCenterArm(prox, z);
           if (blend > 0 && applyCenterSettle(z)) {
             frameProxCache = null; // the pass memo predates the camera jump
             const fresh = proximityInfo();
             if (fresh) proxUse = fresh;
           }
-        } else {
+        } else if (!prox.armed) {
           clearCenterArm('mask-down');
         }
       } catch { /* settle never breaks the driver */ }
@@ -2389,7 +2377,7 @@ function onNativeZoomStep(snap, source) {
     // below: boots only, never flips twin state, so the mask-arm abort
     // lifecycle is untouched.
     try {
-      if (prox && prox.armed && z >= Z_FAR_INTENT && !twinOpen) {
+      if (!scrollBurstActive() && prox && prox.armed && z >= Z_FAR_INTENT && !twinOpen) {
         // FAR-INTENT BOOT: the earliest showtime signal. Same guards as the
         // intent boot (no in-flight twin state) — a boot here is adopted by
         // the intent/takeover path below, never double-run.
@@ -2422,7 +2410,7 @@ function onNativeZoomStep(snap, source) {
     // Runs on every zoom tick (native + takeover-driven), so the
     // in-band takeover call below stays a backstop, never the first boot.
     try {
-      if (prox && prox.armed && blend > 0) {
+      if (!scrollBurstActive() && prox && prox.armed && blend > 0) {
         if (!twinOpen && !transitId && !pendingReveal && !stagedActive && !earlyTwinArmed) {
           try {
             earlyBootTwin();
@@ -2458,7 +2446,7 @@ function onNativeZoomStep(snap, source) {
     // would trip the twin's painted deep-release pre-arm
     // (see progressiveRetargetDue).
     try {
-      if (prox && prox.armed && !twinOpen && !transitId && !pendingReveal && !stagedActive) {
+      if (!scrollBurstActive() && prox && prox.armed && !twinOpen && !transitId && !pendingReveal && !stagedActive) {
         if (progressiveRetargetDue({ z, lastZ: lastRetargetZ, lastT: lastRetargetT, nowT: nowMs() })) {
           try {
             const h3 = h3map[siteSector];
@@ -8436,52 +8424,309 @@ function guardEaseQueue(map) {
     try { window.__mapProbe.easeGuard = true; } catch { /* probe cosmetic */ }
   } catch { /* guard best-effort */ }
 }
-/** Band takeover: inside the tilt band, aimed or journeying, each wheel tick
- * drives the camera INSTANTLY (duration 0 — one synchronous write, no
- * timers, no lag). Measured reason: a 120ms ease per tick supersedes the
- * previous one, so fast scrolling completed a fraction of each leg and the
- * dive crawled (~0.06 zoom/tick). Duration 0 keeps the exact event path the
- * eases used (zoom events fire, the hook passes the law value through
- * untouched, the driver runs per tick) with zero lag: the camera IS the
- * scroll. Zoom + law pitch + around in ONE write (single writer). Rate
- * mirrors the native wheel/trackpad rates so in-band speed == out-of-band
- * speed. Each tick also feeds staged S (flip-space sign) so the S-scrubbed
- * hold, dissolve, and commit advance on the fingers even though this
- * listener stopPropagations the canvas lane. Scoped tight: tilt band only,
- * no twin, no flight, no twin-busy states; the gesture-owned recede keeps
- * its ticks (they execute exactly). Everything else stays native.
- * Window-capture so it runs before the flip clone; preventDefault +
- * stopPropagation so the native handler never double-drives the tick. */
+/* ======================================================================
+ * SCROLL-SETTLE DETAIL STAGE (owner rule 2026-12-07)
+ * ----------------------------------------------------------------------
+ * The wheel/zoom hot path does ONLY the camera transition. Everything that
+ * reads or writes detail — proximity re-projection, centre-settle, staged S
+ * beyond the tick, tile/DEM warm, precache ladders, iframe boot,
+ * registry/asset fetches, road-graph work, ops marker layout, crew
+ * animation — waits for DETAIL_SETTLE_MS of no wheel (or a real
+ * `scrollend`/`zoomend`) and then runs inside requestIdleCallback.
+ *
+ * The gesture cache pays the layout reads (container rect, cursor
+ * unproject, proximity/armed, stall state) ONCE per burst; each wheel tick
+ * then computes a target zoom only and hands it to a single per-frame
+ * camera writer.
+ * ==================================================================== */
+let lastWheelAt = 0;
+let detailSettleTimer = 0;
+let detailIdleHandle = 0;
+let detailRuns = 0;
+const detailHooks = new Set();
+
+function scrollNow() {
+  try {
+    return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  } catch { return Date.now(); }
+}
+/** True while a wheel burst is still in flight (last tick inside the settle
+ * window). Zoom/move events a wheel produced consult this so nothing leaks
+ * back onto the hot path. */
+function scrollBurstActive() {
+  return lastWheelAt > 0 && (scrollNow() - lastWheelAt) < DETAIL_SETTLE_MS;
+}
+/** Shared post-scroll hook: detail consumers subscribe here, never to the
+ * wheel listener. Returns an unsubscribe. */
+function onScrollSettle(fn) {
+  if (typeof fn === 'function') detailHooks.add(fn);
+  return () => detailHooks.delete(fn);
+}
+function runDetailHooks(reason) {
+  detailRuns += 1;
+  for (const fn of detailHooks) {
+    try { fn(reason); } catch { /* one detail hook never blocks the rest */ }
+  }
+}
+/** Idle-stage the detail pass. A newer pass cancels the pending idle one, so
+ * a burst of settles still produces exactly one detail run. */
+function runDetailIdle(reason = 'settle') {
+  const run = () => { detailIdleHandle = 0; runDetailHooks(reason); };
+  if (typeof requestIdleCallback === 'function') {
+    try {
+      if (detailIdleHandle) cancelIdleCallback(detailIdleHandle);
+    } catch { /* cancel is best-effort */ }
+    try {
+      detailIdleHandle = requestIdleCallback(run, { timeout: 700 });
+      return;
+    } catch { detailIdleHandle = 0; }
+  }
+  setTimeout(run, 0);
+}
+/** Debounced settle: armed on the first wheel tick of a burst, re-checked
+ * each window until 180-220ms pass with no wheel, then detail goes idle.
+ * One timer per burst, never one per event. */
+function armDetailSettle() {
+  if (detailSettleTimer) return;
+  detailSettleTimer = setTimeout(() => {
+    detailSettleTimer = 0;
+    if (scrollBurstActive()) { armDetailSettle(); return; }
+    runDetailIdle('wheel-settle');
+  }, DETAIL_SETTLE_MS);
+}
+/** The ONLY work the settle clock does per wheel event: one timestamp plus
+ * (at most) arming one timer. */
+function noteScrollTick() {
+  lastWheelAt = scrollNow();
+  if (!detailSettleTimer) armDetailSettle();
+}
+
+let opsRegistryPromise = null;
+/** Ops activation gate (delegating): vectors, markers, crews and the road
+ * graph only exist once the camera has SETTLED at the site (`moveend` +
+ * zoom >= OPS_MIN_ZOOM). A wheel/zoom tick never reaches this. The heavy
+ * loaders live in ensureMapOpsLayer() (lazy dynamic imports + the gesture
+ * gate) and the pause/resume in syncOpsLayerGate(); this function is only
+ * the gate, so no import is forced at boot. `?ops=1` is the explicit
+ * operator request and may activate on boot idle (not scroll). */
+function activateOpsAtSite(force = false) {
+  try {
+    if (!mapRef) return false;
+    if (mapOpsLayer) { syncOpsLayerGate(force ? 'explicit-ops' : 'settled-site'); return true; }
+    let z = null;
+    try { z = +mapRef.getZoom(); } catch { z = null; }
+    if (!force && !(Number.isFinite(z) && z >= OPS_MIN_ZOOM)) return false;
+    Promise.resolve(ensureMapOpsLayer())
+      .then((layer) => { if (layer) syncOpsLayerGate(force ? 'explicit-ops' : 'settled-site'); })
+      .catch((err) => errors.push('OPS: ' + (err && err.message)));
+    return true;
+  } catch (err) {
+    errors.push('OPS: ' + (err && err.message));
+    return false;
+  }
+}
+
+/** The one detail pass after a settle. Everything here is allowed to be
+ * expensive because no gesture owns the frame any more. */
+function runSettledDetail(reason = 'settle') {
+  if (!mapRef) return;
+  let z = null;
+  try { z = +mapRef.getZoom(); } catch { z = null; }
+  if (!Number.isFinite(z)) return;
+  // 1. reconcile: proximity + settle arm + final centre (one projection).
+  let prox = null;
+  try {
+    frameProxCache = null;
+    prox = proximityInfo();
+    if (prox && prox.armed && !opsSiteMode) {
+      noteCenterArm(prox, z);
+      if (centerBlendForZoom(z) > 0) applyCenterSettle(z);
+    }
+  } catch { /* settle reconcile is best-effort */ }
+  // 2. one warm / precache pass — never per tick.
+  try { noteZoomDirection(z); } catch { /* outbound warm is best-effort */ }
+  try { trackAndPrecache(zoomToProgress(z)); } catch { /* precache is best-effort */ }
+  try { holdVectorWarm('scroll-settle'); } catch { /* vector warm is best-effort */ }
+  // 3. intent boot + current-level patch, deferred off the wheel path.
+  try {
+    if (prox && prox.armed && z >= Z_FAR_INTENT && !twinOpen && !transitId && !pendingReveal && !stagedActive && !earlyTwinArmed) {
+      earlyBootTwin();
+    }
+  } catch { /* deferred boot is best-effort */ }
+  try {
+    if (prox && prox.armed && z >= Z_FAR_INTENT) prefetchSatTiles(SITE_LNGLAT, Math.floor(z));
+  } catch { /* deferred warm is best-effort */ }
+  // 4. ops activation is gated on the SETTLED site, never on scroll.
+  try { if (z >= OPS_MIN_ZOOM) activateOpsAtSite(); } catch { /* activation is best-effort */ }
+  try {
+    const at = nowMs();
+    window.__mapProbe.scrollSettle = {
+      reason,
+      z: +z.toFixed(3),
+      at,
+      sinceWheelMs: +(at - lastWheelAt).toFixed(0),
+      detailRuns,
+    };
+  } catch { /* probe cosmetic */ }
+}
+onScrollSettle((reason) => runSettledDetail(reason));
+
+/** WHEEL HOT-PATH TAKEOVER (rewritten 2026-12-07): camera-only.
+ *
+ * The owner rule: the scroll listener does ONLY the camera transition. This
+ * lane no longer projects, measures, warms, boots or settles per event.
+ *
+ *   - gesture start (first tick of a burst, or after DETAIL_SETTLE_MS of
+ *     quiet) pays the expensive reads ONCE: container rect, cursor unproject,
+ *     proximity/armed, journey/stall state, settle arm;
+ *   - every tick computes a target zoom only (per-notch capped) and schedules
+ *     ONE per-frame camera write;
+ *   - the per-frame writer eases the remaining distance (WHEEL_LERP_RATE,
+ *     hard-capped per frame) so a handoff step can never be a visible cut;
+ *   - tile/DEM warm, precache, iframe boot, centre-settle reconcile and ops
+ *     activation live in runSettledDetail (200ms no-wheel + idle).
+ *
+ * The old per-tick proximity/rect/unproject/earlyBootTwin/stall calls were
+ * measured as the dominant wheel cost; the z14 ceiling and z11.5 handoff
+ * laws are unchanged (clamps still run on every accumulated goal). */
+let wheelGesture = null;
+let wheelGoalZoom = null;
+let wheelCamZoom = null;
+let wheelFrameRaf = 0;
+let wheelFrameDy = 0;
+
+/** One cache per burst. Never called from the per-tick body below. */
+function beginWheelGesture(e, z, dy) {
+  let rect = null;
+  try {
+    const ctn = mapRef && typeof mapRef.getContainer === 'function' ? mapRef.getContainer() : null;
+    const r = ctn && typeof ctn.getBoundingClientRect === 'function' ? ctn.getBoundingClientRect() : null;
+    if (r && r.width > 0 && r.height > 0) {
+      rect = { left: +r.left, top: +r.top, width: +r.width, height: +r.height };
+    }
+  } catch { rect = null; }
+  let prox = null;
+  try { prox = proximityInfo(); } catch { prox = null; }
+  let journeying = false;
+  try { journeying = isoScrubOwned || isoRestoreDue || scrubProgress > 0; } catch { journeying = false; }
+  let around = null;
+  try {
+    if (rect && Number.isFinite(+e.clientX) && Number.isFinite(+e.clientY) && typeof mapRef.unproject === 'function') {
+      around = mapRef.unproject([+e.clientX - rect.left, +e.clientY - rect.top]);
+    }
+  } catch { around = null; }
+  let stall = false;
+  try { stall = dy > 0 && stallSwallowForward(); } catch { stall = false; }
+  const armed = !!(prox && prox.armed);
+  if (armed && !opsSiteMode) {
+    try { noteCenterArm(prox, z); } catch { /* arm is best-effort */ }
+  }
+  // UNWIND LAW: record the frame this dive leaves, once per burst, before
+  // any camera write (undo contract unchanged — only its cadence).
+  if (dy > 0) {
+    try { noteDiveFrame('takeover'); } catch { /* dive frame is best-effort */ }
+  }
+  wheelGesture = {
+    rect, around, armed, journeying, stall,
+    blocked: !!(twinOpen || transitId || pendingReveal || reverseWait),
+    lastAt: scrollNow(),
+  };
+  wheelGoalZoom = z;
+  wheelCamZoom = z;
+  try {
+    window.__mapProbe.wheelGesture = {
+      armed,
+      stall,
+      around: !!around,
+      rect: rect ? { w: +rect.width.toFixed(0), h: +rect.height.toFixed(0) } : null,
+      z: +z.toFixed(3),
+    };
+  } catch { /* probe cosmetic */ }
+  return wheelGesture;
+}
+
+/** ONE camera write per frame. The goal is the zoom target accumulated from
+ * the tick deltas (each notch capped); this frame moves a fraction of the
+ * remaining distance, hard-capped so a multi-notch frame can never produce
+ * the old single 0.6667 handoff step. */
+function flushWheelFrame() {
+  wheelFrameRaf = 0;
+  const g = wheelGesture;
+  if (!g || !mapRef || !Number.isFinite(wheelGoalZoom)) return;
+  let cam = +wheelCamZoom;
+  if (!Number.isFinite(cam)) {
+    try { cam = +mapRef.getZoom(); } catch { cam = wheelGoalZoom; }
+  }
+  const goal = +wheelGoalZoom;
+  let step = (goal - cam) * WHEEL_LERP_RATE;
+  if (step > WHEEL_LERP_MAX_STEP) step = WHEEL_LERP_MAX_STEP;
+  if (step < -WHEEL_LERP_MAX_STEP) step = -WHEEL_LERP_MAX_STEP;
+  let target = cam + step;
+  if (Math.abs(goal - target) < 0.005) target = goal;
+  wheelCamZoom = target;
+  const dy = wheelFrameDy;
+  const opts = { zoom: target, duration: 0, };
+  // Tilt ownership stays at/above the mask floor, exactly as before. The ops
+  // site view is an inspection frame (pitch 0) and never takes the iso law.
+  if (!opsSiteMode) {
+    if (target >= Z_CENTER) opts.pitch = pitchTargetForZoom(target);
+  }
+  // Centre-settle is a pure function of the cached arm + zoom — one evaluation
+  // per frame, never one per wheel event.
+  let correctTo = null;
+  if (g.armed && !opsSiteMode) {
+    try {
+      const t = centerSettleTargetFor(target);
+      if (t) correctTo = t;
+    } catch { correctTo = null; }
+  }
+  let holdCenter = null;
+  if (!correctTo && g.armed && !opsSiteMode && centerBlendForZoom(target) > 0) {
+    try {
+      const hc = mapRef.getCenter();
+      if (hc && Number.isFinite(+hc.lng) && Number.isFinite(+hc.lat)) holdCenter = hc;
+    } catch { holdCenter = null; }
+  }
+  if (correctTo) opts.center = correctTo;
+  else if (holdCenter) opts.center = holdCenter;
+  else if (g.around) opts.around = g.around;
+  try { mapRef.easeTo(opts); } catch { /* drive is best-effort */ }
+  // Staged S is a gesture law (the dissolve rides the fingers), so it is fed
+  // at most once per frame and only while a hold owns S (the feeder guards).
+  try {
+    if (stagedActive) feedStagedScroll(-dy);
+  } catch { /* S feed is best-effort */ }
+  try {
+    window.__mapProbe.takeover = true;
+    window.__mapProbe.zoomGain = 1;
+    window.__mapProbe.wheelStep = +(target - cam).toFixed(4);
+    window.__mapProbe.centerSteer = +(g.armed && correctTo ? 1 : 0);
+  } catch { /* probe cosmetic */ }
+  if (target !== goal) wheelFrameRaf = requestAnimationFrame(flushWheelFrame);
+}
+
 function installBandTakeover() {
-  // Native rates, mirrored from the scroll handler so in-band speed matches:
-  // trackpad ticks are small and fast, wheel ticks large and slow; line-mode
-  // deltas scale like the native lane. Sourced from WHEEL_ZOOM_RATE /
-  // TRACK_ZOOM_RATE so the band can never drift from map.scrollZoom.
+  // Native rates mirrored from the scroll handler so in-band speed matches.
   const TRACK_RATE = TRACK_ZOOM_RATE;
   const WHEEL_RATE = WHEEL_ZOOM_RATE;
   const onWheel = (e) => {
     try {
-      if (!mapRef || !e || e.ctrlKey) return;
+      if (!mapRef || !e) return;
+      // Every wheel/pinch tick is scroll activity: the settle clock runs even
+      // when another lane (flip/native/pinch) ends up owning the camera.
+      noteScrollTick();
+      if (e.ctrlKey) return;
       let dy = +e.deltaY;
       if (!Number.isFinite(dy) || dy === 0) return;
-      // The wheel path itself is camera-only: mark the gesture window first so
-      // every heavy loader queues for the settle, and per-gesture reads
-      // (rect/proximity) are cached instead of re-measured per tick.
-      noteScrollGesture();
       try {
         if (e.deltaMode === 1) dy = dy * 40;
       } catch { /* deltaMode read is best-effort */ }
-      // UNWIND LAW: backstop capture for a dive whose wheel lane skipped the
-      // flip (in-band takeover still owns its own ticks).
-      if (dy > 0) {
-        try { noteDiveFrame('takeover'); } catch { /* dive frame is best-effort */ }
-      }
       if (twinOpen || transitId || pendingReveal || reverseWait) return;
       // HARD-STOP staged hold: staging never drives here (the clamp owns
       // depth), but forward intent must still stall — returning before the
-      // gate below lets zoom leak under the hold below the gate
-      // (10.5->11.5) through this lane. Swallowed ticks repaint the frozen
-      // hold so the S=0 pin + loader stay live without the S feed.
+      // gate below lets zoom leak under the hold below the gate (10.5->11.5)
+      // through this lane. Swallowed ticks repaint the frozen hold so the S=0
+      // pin + loader stay live without the S feed.
       if (stagedActive) {
         try {
           if (dy > 0 && stallSwallowForward()) {
@@ -8495,157 +8740,58 @@ function installBandTakeover() {
       let z = null;
       try { z = +mapRef.getZoom(); } catch { z = null; }
       if (!Number.isFinite(z)) return;
-      if (z > Z_HANDOFF + 0.5) return;
-      let prox = null;
-      try { prox = gestureProx(z); } catch { prox = null; }
-      // Aimed (hotspot near OR in view) OR already journeying (the scrub
-      // engaged): below the mask band the whole-rate law is identical to the
-      // native dolly, so claiming an aimed tick from world zoom only adds the
-      // aim — the owner's "each scroll should get it aligned to center".
-      let journeying = false;
-      try { journeying = isoScrubOwned || isoRestoreDue || scrubProgress > 0; } catch { journeying = false; }
-      if (!prox || !(prox.armed || (z >= Z_ISO_START && journeying))) return;
-      // Boot on MASK-band intent, not world intent: a world-frame twin boots
-      // off-site (its anchor/range clamp to the rail, tiles resolve nothing
-      // useful) and the stall then freezes the dive waiting for content that
-      // only the arrival retarget can deliver. The aim above still starts at
-      // the first in-view tick; the prewarm keeps its 3-level lead.
-      if (prox && prox.armed && centerBlendForZoom(z) > 0) {
-        try {
-          earlyBootTwin();
-        } catch { /* prewarm never breaks input */ }
+      // ONE gesture cache: first tick of a burst (or after the settle window)
+      // pays the layout/projection reads; every other tick reuses them.
+      const now = scrollNow();
+      if (!wheelGesture || now - wheelGesture.lastAt >= DETAIL_SETTLE_MS) {
+        beginWheelGesture(e, z, dy);
+      } else {
+        wheelGesture.lastAt = now;
       }
-      // HARD-STOP: forward (raw dy>0 = dive) stalls pre-grant while the mask
-      // is armed and the twin holds no content: swallowed, so neither the
-      // camera write below nor any downstream native lane advances depth.
-      // Reverse flows untouched. Past the long cap forward escapes (flagged).
-      try {
-        if (dy > 0 && stallSwallowForward()) {
-          e.preventDefault();
-          e.stopPropagation();
-          return;
-        }
-      } catch { /* stall never breaks input */ }
+      const g = wheelGesture;
+      if (!g || g.blocked) return;
+      // Above the handoff the journey is over; only the explicit ops site
+      // keeps a map-zoom lane (the twin owns the normal band).
+      if (z > Z_HANDOFF + 0.5 && !opsSiteMode) return;
+      // Aimed (hotspot near/in view) or already journeying below the mask.
+      if (!g.armed && !(z >= Z_ISO_START && g.journeying)) return;
+      if (g.stall) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       const rate = Math.abs(dy) < 4 ? TRACK_RATE : WHEEL_RATE;
-      // SMOOTH STEP (never a jump): the responsive rate is kept, but one
-      // event may ask for at most TAKEOVER_STEP_MAX zoom. A 100px notch at
-      // 1/240 would otherwise write 0.42 zoom in a single duration-0 frame —
-      // the "stepped, not smooth" owner read (measured 0.67 at 1/150).
-      let request = dy * rate;
-      if (request > TAKEOVER_STEP_MAX) request = TAKEOVER_STEP_MAX;
-      if (request < -TAKEOVER_STEP_MAX) request = -TAKEOVER_STEP_MAX;
-      let target = z + request;
-      // NO MASK GAIN: the old 1.0 -> 0.700 -> 1.0 dip was a second, invisible
-      // brake across the same stretch as the mask growth; the owner read it
-      // as the transition slowing down enough to notice the switch. The only
-      // brake left is the load-driven stall below, which exists to fit tile
-      // arrival and fires only while the twin truly holds no content.
-      // Clamp to the map's own zoom limits before the settle law sees it:
-      // the aim is evaluated at the zoom the camera can actually reach, so
-      // the pan and the dolly cannot disagree at the world floor.
+      // Per-notch cap: one event can never ask for a big depth step.
+      let perTick = dy * rate;
+      if (perTick > WHEEL_STEP_CAP) perTick = WHEEL_STEP_CAP;
+      if (perTick < -WHEEL_STEP_CAP) perTick = -WHEEL_STEP_CAP;
+      let goal = (Number.isFinite(wheelGoalZoom) ? wheelGoalZoom : z) + perTick;
+      // Clamp the accumulated goal to the map's own bounds before any write:
+      // the aim is evaluated at the zoom the camera can actually reach.
       try {
         const mn = +mapRef.getMinZoom();
         const mx = +mapRef.getMaxZoom();
-        if (Number.isFinite(mn)) target = Math.max(mn, target);
-        if (Number.isFinite(mx)) target = Math.min(mx, target);
+        if (Number.isFinite(mn)) goal = Math.max(mn, goal);
+        if (Number.isFinite(mx)) goal = Math.min(mx, goal);
       } catch { /* clamp is best-effort */ }
-      let around = null;
-      try {
-        // Cached rect: the gesture measures the container ONCE; a forced
-        // layout per wheel tick was part of the choppiness.
-        const r = gestureRect();
-        if (r && Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) {
-          around = mapRef.unproject([e.clientX - r.left, e.clientY - r.top]);
-        }
-      } catch { around = null; }
-      // R11-CENTER continuous centering (CENTRE-SETTLE rev): diving in while
-      // near, the tick write carries an explicit centre — the CAMERA law
-      // (centerSettleTargetFor), evaluated at the zoom this tick is heading
-      // to, so the same synchronous write both zooms and places the frame and
-      // the driver's next pass finds zero drift. The law replaces the old
-      // 1-(1-b)^2 blend factor: that closed ~2.6 zoom levels' worth of
-      // off-centre glide (measured 154px at the arm, still 16px at z8.84);
-      // the settle law lands dead centre within CENTER_SETTLE_SPAN_Z levels
-      // with the pan at rest at both ends. Still a pure function of the shared
-      // scalars (arm frame + live zoom) — no new magic px, no ease curve, no
-      // settle snap, no timer.
-      // Zoom-out and far frames keep the cursor anchor (finger-owned framing,
-      // park-safe) — EXCEPT under the mask (see maskNow below): once the
-      // enclosing mask is up the write never carries the cursor anchor in
-      // either direction. Around stays off a center-carrying write (around
-      // re-anchors and would void it).
-      let correctTo = null;
-      let cBlend = 0;
-      if (prox && prox.armed) {
-        try {
-          noteCenterArm(prox, z);
-          // Direction-free: the settle law is a pure function of zoom, so
-          // the SAME write serves the dive and the retrace — one camera
-          // update per tick, never a zoom-then-pan pair the eye can catch.
-          // The arm now captures at the FIRST armed tick (any zoom), not at
-          // the mask band, so every scroll aims from the start.
-          const t = centerSettleTargetFor(target);
-          if (t) {
-            correctTo = t;
-            cBlend = centerSettleForZoom(target, centerArm ? centerArm.z : z, CENTER_SETTLE_SPAN_Z);
-          }
-        } catch { correctTo = null; cBlend = 0; }
-      }
-      // Mask-arm hold: same predicate as the vignette write (near && shared
-      // blend > 0 — the mask is up). While it holds, the write never carries
-      // the cursor anchor — zoom-out ticks hold the live center instead, so
-      // framing never pans around the cursor after the mask appears. Mask
-      // down keeps the cursor anchor (finger-owned framing, park-safe).
-      const maskNow = centerBlendForZoom(z) > 0 && !!(prox && prox.armed);
-      let holdCenter = null;
-      if (maskNow && !correctTo) {
-        try {
-          const hc = mapRef.getCenter();
-          if (hc && Number.isFinite(+hc.lng) && Number.isFinite(+hc.lat)) holdCenter = hc;
-        } catch { holdCenter = null; }
-      }
-      try {
-        // SMOOTH DRIVE: a tick glides over TAKEOVER_EASE_MS instead of
-        // snapping the camera on this frame. MapLibre replaces a running ease
-        // with the new target, so a burst chains glides without compounding
-        // lag — and because the cap above bounds each request, no single
-        // frame can jump (the 0.67 seam jump this replaces). The camera still
-        // cannot lag the fingers by more than one glide.
-        const opts = {
-          zoom: target,
-          duration: TAKEOVER_EASE_MS,
-        };
-        // Tilt ownership stays at/above the mask floor, exactly as before:
-        // the aim now claims world-view ticks too, and flattening a user's
-        // oblique frame there would be a new yank, not a journey law.
-        if (target >= Z_CENTER) opts.pitch = pitchTargetForZoom(target);
-        if (correctTo) opts.center = correctTo;
-        else if (holdCenter) opts.center = holdCenter;
-        else if (around) opts.around = around;
-        mapRef.easeTo(opts);
-      } catch { /* drive is best-effort */ }
-      try {
-        const trace = window.__mapProbe.wheelTrace;
-        if (Array.isArray(trace)) {
-          trace.push({ z: +z.toFixed(3), target: +target.toFixed(3), step: +(target - z).toFixed(4), at: Date.now() });
-          while (trace.length > 200) trace.shift();
-        }
-      } catch { /* probe cosmetic */ }
-      // Feed staged S in flip-space sign (dive is negative there): the
-      // stopPropagation above starves the canvas accumulator, and without
-      // this S sticks at 0 and the commit falls back to timeouts.
-      try {
-        feedStagedScroll(-dy);
-      } catch { /* S feed is best-effort */ }
+      wheelGoalZoom = goal;
+      wheelFrameDy = dy;
+      if (!wheelFrameRaf) wheelFrameRaf = requestAnimationFrame(flushWheelFrame);
       try { window.__mapProbe.takeover = true; window.__mapProbe.zoomGain = 1; } catch { /* probe cosmetic */ }
-      try { window.__mapProbe.centerSteer = +cBlend.toFixed(3); } catch { /* probe cosmetic */ }
     } catch { /* takeover never breaks input */ }
   };
   try {
     window.addEventListener('wheel', onWheel, { capture: true, passive: false });
   } catch { /* takeover wiring is best-effort */ }
+  // A real `scrollend` settles immediately instead of waiting out the
+  // debounce; the timer still backstops browsers that do not emit it.
+  try {
+    window.addEventListener('scrollend', () => {
+      if (!scrollBurstActive()) runDetailIdle('scrollend');
+    }, { passive: true });
+  } catch { /* scrollend wiring is best-effort */ }
 }
 /** Owner wheel preference: two-finger drag UP zooms OUT, drag DOWN zooms */
 // in (reverse of the MapLibre default). Trackpad pinch (ctrl+wheel) stays
@@ -8661,6 +8807,9 @@ function installBandTakeover() {
 // out — so the NATIVE handler glides the spot to center itself. No custom
 // animation exists to stutter. Mask down keeps the user's cursor anchor.
 // ctx = { map, maskArmed } (optional; without it this is flip-only).
+/* Gesture-scoped flip cache: rect + projected anchor are read once per wheel
+ * burst (the flip lane no longer re-projects every tick). */
+let flipGesture = null;
 function installWheelFlip(rootEl, laneEl, ctx) {
   if (!rootEl || !laneEl || rootEl.__wheelFlipInstalled) return;
   try { rootEl.__wheelFlipInstalled = true; } catch { /* flag best-effort */ }
@@ -8670,58 +8819,83 @@ function installWheelFlip(rootEl, laneEl, ctx) {
       if (e.ctrlKey) return;
       const dy = +e.deltaY;
       if (!Number.isFinite(dy) || dy === 0) return;
-      // Gesture window FIRST (this lane sees every wheel before the takeover):
-      // heavy loaders queue for the settle and per-gesture reads are cached.
+      // Settle clocks FIRST — every wheel tick extends the gesture window and
+      // arms the detail settle, including the site pass-through below, so no
+      // heavy loader or detail pass can run between two ticks of one gesture.
+      noteScrollTick();
       noteScrollGesture();
-      // UNWIND LAW: this lane is the first wheel entry at every zoom, so the
-      // frame the dive is about to leave is recorded HERE (once per dive,
-      // before any camera write) — Esc later restores exactly this frame.
-      if (dy > 0) {
-        try { noteDiveFrame('wheel'); } catch { /* dive frame is best-effort */ }
-      }
-      // Journey lock: zoom AROUND the canvas centre while the mask is armed —
-      // in BOTH directions. The pan onto the hotspot is the CENTRE-SETTLE
-      // law's job now (a pure function of zoom, so it lands exactly and
-      // retraces exactly); a beyond-spot anchor for zoom-in would move the
-      // spot the law just placed, one tick at a time (measured: a 5px
-      // wobble per tick after the settle completed). Fully native downstream
-      // (zoom math, events, zoomend) — only the anchor moves.
-      let px = null, py = null;
-      let locked = false;
-      let laneRect = null;
+      // SITE PASS-THROUGH (owner bug 2026-12-07): above the handoff the
+      // journey is over and MapLibre's native scrollZoom must see the
+      // TRUSTED wheel. This lane used to preventDefault + replay a synthetic
+      // clone for every plain wheel; at the site that killed wheel zoom
+      // outright while +/- kept working. Pass the trusted event straight
+      // through (no preventDefault, no stopPropagation, no clone) once the
+      // camera is past the handoff band. Everything at/below the handoff
+      // keeps the flip.
       try {
-        locked = !!((ctx && ctx.map && ctx.maskArmed && ctx.maskArmed()) || stagedActive || pendingReveal);
-      } catch { locked = false; }
-      if (locked) {
+        const zNow = ctx && ctx.map && typeof ctx.map.getZoom === 'function' ? +ctx.map.getZoom() : null;
+        if (Number.isFinite(zNow) && zNow > Z_HANDOFF + 0.5) return;
+      } catch { /* zoom read is best-effort */ }
+      // GESTURE CACHE: the flip lane also runs per tick, so the project +
+      // rect reads (and the unwind record) are paid ONCE per burst. The
+      // anchor stays valid for the whole gesture: the site point and the
+      // canvas centre move together with the camera, and re-projecting every
+      // tick was the cost this lane existed to avoid.
+      const now = scrollNow();
+      if (!flipGesture || now - flipGesture.lastAt >= DETAIL_SETTLE_MS) {
+        // UNWIND LAW: this lane is the first wheel entry at every zoom, so
+        // the frame the dive is about to leave is recorded HERE (once per
+        // dive, before any camera write) — Esc later restores exactly this.
+        if (dy > 0) {
+          try { noteDiveFrame('wheel'); } catch { /* dive frame is best-effort */ }
+        }
+        // Journey lock: zoom AROUND the canvas centre while the mask is armed
+        // — in BOTH directions. The pan onto the hotspot is the CENTRE-SETTLE
+        // law's job (a pure function of zoom, so it lands and retraces
+        // exactly); a beyond-spot anchor for zoom-in would move the spot the
+        // law just placed, one tick at a time (measured: a 5px wobble per
+        // tick after the settle completed). Fully native downstream (zoom
+        // math, events, zoomend) — only the anchor moves.
+        let px = null, py = null;
+        let locked = false;
+        let laneRect = null;
         try {
-          const H = ctx.map.project(SITE_LNGLAT);
-          // The canvas CONTAINER collapses to h=0 in this layout (the canvas
-          // is absolutely positioned), so its rect gives centre y=300 on a
-          // 700px map — the 50px offset that drifted the site by ~41px over
-          // the last level. Measure the MAP container (the element MapLibre
-          // was constructed into); the clone is still dispatched to laneEl.
-          const host = (ctx.map.getContainer && ctx.map.getContainer()) || laneEl;
-          // Cached per gesture: one measurement, not one forced layout/tick.
-          const r = gestureRect() || host.getBoundingClientRect();
-          laneRect = { l: +r.left.toFixed(0), t: +r.top.toFixed(0), w: +r.width.toFixed(0), h: +r.height.toFixed(0) };
-          if (!(r.width > 0) || !(r.height > 0)) throw new Error('host rect unreadable');
-          const P = lockAroundPoint(+H.x, +H.y, r.width / 2, r.height / 2, false);
-          if (P) { px = r.left + P.x; py = r.top + P.y; }
-          else locked = false;
+          locked = !!((ctx && ctx.map && ctx.maskArmed && ctx.maskArmed()) || stagedActive || pendingReveal);
         } catch { locked = false; }
+        if (locked) {
+          try {
+            const H = ctx.map.project(SITE_LNGLAT);
+            // The canvas CONTAINER collapses to h=0 in this layout (the
+            // canvas is absolutely positioned), so its rect gives centre
+            // y=300 on a 700px map — the 50px offset that drifted the site
+            // by ~41px over the last level. Measure the MAP container (the
+            // element MapLibre was constructed into); the clone is still
+            // dispatched to laneEl.
+            const host = (ctx.map.getContainer && ctx.map.getContainer()) || laneEl;
+            const r = host.getBoundingClientRect();
+            laneRect = { l: +r.left.toFixed(0), t: +r.top.toFixed(0), w: +r.width.toFixed(0), h: +r.height.toFixed(0) };
+            if (!(r.width > 0) || !(r.height > 0)) throw new Error('host rect unreadable');
+            const P = lockAroundPoint(+H.x, +H.y, r.width / 2, r.height / 2, false);
+            if (P) { px = r.left + P.x; py = r.top + P.y; }
+            else locked = false;
+          } catch { locked = false; }
+        }
+        flipGesture = { locked, px, py, laneRect, lastAt: now };
+        try { window.__mapProbe.zoomLock = locked; window.__mapProbe.zoomGain = 1; } catch { /* probe cosmetic */ }
+        try {
+          window.__mapProbe.lastAnchor = {
+            locked,
+            x: px == null ? +e.clientX : +px,
+            y: py == null ? +e.clientY : +py,
+            ex: +e.clientX, ey: +e.clientY,
+            rect: laneRect,
+          };
+        } catch { /* probe cosmetic */ }
+      } else {
+        flipGesture.lastAt = now;
       }
-      // NO MASK GAIN (parity with the takeover): the flip clone carries the
-      // raw user delta. Load-driven stalls remain the only brake.
-      try { window.__mapProbe.zoomLock = locked; window.__mapProbe.zoomGain = 1; } catch { /* probe cosmetic */ }
-      try {
-        window.__mapProbe.lastAnchor = {
-          locked,
-          x: px == null ? +e.clientX : +px,
-          y: py == null ? +e.clientY : +py,
-          ex: +e.clientX, ey: +e.clientY,
-          rect: laneRect,
-        };
-      } catch { /* probe cosmetic */ }
+      const px = flipGesture.px;
+      const py = flipGesture.py;
       // HARD-STOP: mask armed + twin unloaded → forward stalls HERE (raw dy>0
       // = dive under the up-out convention): swallowed, loader on, depth
       // frozen by the ceiling in refresh. Reverse always passes to the clone.
@@ -8783,6 +8957,9 @@ function installAnchorGuard() {
     try {
       if (!e || !e.ctrlKey) return;
       if (e.__zoomFlipped || e.__anchorCentered) return;
+      // Pinch is a zoom gesture: the settle clock and the detail deferral
+      // cover it exactly like plain wheel.
+      noteScrollTick();
       // UNWIND LAW: pinch-in (ctrl+wheel deltaY<0) also opens a dive — record
       // the frame it leaves before any camera write.
       if (+e.deltaY < 0) {
@@ -8860,6 +9037,7 @@ function installStagedAccum(laneEl) {
   try { laneEl.__stagedAccumInstalled = true; } catch { /* flag best-effort */ }
   laneEl.addEventListener('wheel', (e) => {
     try {
+      noteScrollTick();
       feedStagedScroll(+e.deltaY);
     } catch { /* accumulator never breaks the map */ }
   }, { passive: true });
@@ -9379,9 +9557,17 @@ async function boot() {
         onUp: () => closeTwin(),
       });
     } catch { /* journey wiring is best-effort */ }
+    // SCROLL-SETTLE DETAIL: a real move/zoom end is the settle signal. It
+    // only runs the detail pass when no wheel burst owns the frame (a
+    // duration-0 wheel write also emits zoomend); the debounce timer is the
+    // backstop. Everything expensive happens inside runDetailIdle.
+    try {
+      map.on('zoomend', () => { if (!scrollBurstActive()) runDetailIdle('zoomend'); });
+      map.on('moveend', () => { if (!scrollBurstActive()) runDetailIdle('moveend'); });
+    } catch { /* settle wiring is best-effort */ }
     // GATE-9-A(1): first-load world flat view is the held frame — cache the
-    // style SNAPSHOT only. HEAVY-LOAD DEFERRAL: the boot-time tile warm below
-    // is gone. `holdVectorWarm('boot')` used to warm the site's MVT patch, the
+    // style SNAPSHOT only. HEAVY-LOAD DEFERRAL: the boot-time tile warm is
+    // gone. `holdVectorWarm('boot')` used to warm the site's MVT patch, the
     // COUNTRY sat patch and the whole z9-11 sat ladder + DEM coarse stage at
     // BOOT — ~1 MB of speculative tiles fetched from the country frame while
     // the user was still scrolling. They now ride warmSiteTiles() at the site

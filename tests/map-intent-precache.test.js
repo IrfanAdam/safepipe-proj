@@ -43,11 +43,17 @@ test('intent cannot hand off: no opener, no twin-state flips in the block', () =
   assert.ok(block.includes('!twinOpen && !transitId && !pendingReveal && !stagedActive'), 'the intent boot respects every in-flight twin state');
 });
 
-test('intent re-arms when intent drops; the takeover boot stays a backstop', () => {
+test('intent re-arms when intent drops; the deferred settle owns the boot', () => {
   const block = intentBlock();
   assert.ok(block.includes('intentWarmed = false'), 'lost intent re-arms the per-dive warm for the next dive');
   const main = srcOf('../src/map/main.js');
-  assert.ok(main.includes('if (prox && prox.armed && centerBlendForZoom(z) > 0)'), 'the in-band dive-start boot stays as the backstop');
+  // Owner rule 2026-12-07: the wheel listener is camera-only. The takeover no
+  // longer calls earlyBootTwin; a settled scroll (200ms no wheel + idle) is
+  // the only place a deferred intent boot happens.
+  const takeover = main.slice(main.indexOf('function installBandTakeover()'), main.indexOf('function installWheelFlip('));
+  assert.ok(!takeover.includes('earlyBootTwin'), 'the wheel takeover never boots the twin');
+  assert.ok(main.includes('onScrollSettle((reason) => runSettledDetail(reason))'), 'a shared settle hook owns detail');
+  assert.ok(main.includes('earlyBootTwin();') , 'the deferred detail pass can still boot on intent');
 });
 
 test('the early-boot abort keys off intent-loss, not the old z-band', () => {
