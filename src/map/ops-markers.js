@@ -24,6 +24,7 @@ import { worldToGeo } from '../ring2/site.js';
 import { woStatusAtDay, woLabel } from '../ring2/ops/workorders.js';
 import { readOpsState, writeOpsState } from '../ring2/ops/state.js';
 import { opsSiteCamera } from './ops-camera.js';
+import { ensureRoadGraph, assetSupplyBounds } from '../ring2/ops/road-graph.js';
 
 const el = (tag, className, text) => {
   const node = document.createElement(tag);
@@ -104,6 +105,10 @@ export function createMapOpsLayer({
   let selected = { asset: state.asset, wo: state.wo };
   let crewStates = [];
   let disposed = false;
+  let roadGraph = null;
+  let supplyBounds = null;
+  try { supplyBounds = assetSupplyBounds([...woAnchors.values()]); } catch {}
+  ensureRoadGraph().then((g) => { roadGraph = g; }).catch(() => {});
 
   // ---- markers ------------------------------------------------------------
   for (const anchor of facilityAnchors) {
@@ -215,10 +220,12 @@ export function createMapOpsLayer({
   }
 
   function refreshCrews(now = Date.now()) {
+    if (!supplyBounds) try { supplyBounds = assetSupplyBounds([...woAnchors.values()]); } catch {}
+    const opts = roadGraph && supplyBounds ? { roadGraph, assetBounds: supplyBounds } : {};
     crewStates = CREWS.map((crew) => {
       const stations = crewStations[crew.id];
       if (!Array.isArray(stations) || stations.length === 0) return null;
-      return crewStateAt(crew, stations, now);
+      return crewStateAt(crew, stations, now, opts);
     }).filter(Boolean);
     for (const stateRow of crewStates) {
       const node = crewEls.get(stateRow.id);

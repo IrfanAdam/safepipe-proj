@@ -24,6 +24,7 @@ import * as THREE from 'three';
 import { OPS_MARKERS, OPS_MARKER_TYPES, markerAnchors } from './markers.js';
 import { CREWS, allCrewStates, formatPingAge } from './crews.js';
 import { routeStations, woStatusAtDay, woLabel } from './workorders.js';
+import { ensureRoadGraph, assetSupplyBounds } from './road-graph.js';
 
 const el = (tag, className, text) => {
   const node = document.createElement(tag);
@@ -74,6 +75,9 @@ export function createTwinOpsLayer({
   let day = 30;
   let disposed = false;
   let crewStates = [];
+  let roadGraph = null;
+  let supplyBounds = null;
+  ensureRoadGraph().then((g) => { roadGraph = g; }).catch(() => {});
 
   // ---- facility markers ---------------------------------------------------
   for (const anchor of facilities) {
@@ -210,7 +214,12 @@ export function createTwinOpsLayer({
 
   /** Recompute crew states (station, heading, ping age) for `now`. */
   function refreshCrews(now = Date.now()) {
-    crewStates = allCrewStates(crewStations, now);
+    if (!supplyBounds) {
+      try { supplyBounds = assetSupplyBounds([...woAnchorCache().values()]); } catch { /* still warming */ }
+    }
+    const opts = roadGraph && supplyBounds ? { roadGraph, assetBounds: supplyBounds } : {};
+    // Extend the same footpath/service graph used for crew→asset shuttles to idle crew↔crew wander.
+    crewStates = allCrewStates(crewStations, now, opts);
     for (const state of crewStates) {
       const node = crewEls.get(state.id);
       if (!node) continue;
