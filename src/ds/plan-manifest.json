@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T11:07:53.731Z",
+  "generated": "2026-12-07T11:10:19.689Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -21,6 +21,15 @@
     "2026-12-07_134600-changelog-ds-parity.md"
   ],
   "commits": [
+    {
+      "sha": "dc57b2f",
+      "full": "dc57b2fde369c673512b7604fd872954e96e3709",
+      "date": "2026-12-07",
+      "time": "16:39",
+      "subject": "feat(twin): subsidence field mesh [plan:2026-10-13_233337-ops3d-twin-work.md#phase-04]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-04"
+    },
     {
       "sha": "321dcc8",
       "full": "321dcc87a76b5ea5d88ccd886a41863cdb3818f8",
@@ -7549,10 +7558,8 @@
   "wip": [
     "package.json",
     "public/version.json",
-    "src/ring2/main.js",
-    "src/ring2/sim/field-mesh.js",
-    "src/ring2/sim/mount.js",
-    "tests/deploy-stamp.test.js",
-    "tests/ring2-sim-mesh.test.js"
+    "scripts/check-assets.mjs",
+    "tests/assets-contract.test.js",
+    "tests/deploy-stamp.test.js"
   ]
 }
