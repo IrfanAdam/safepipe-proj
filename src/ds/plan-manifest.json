@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T12:51:24.557Z",
+  "generated": "2026-12-07T12:52:10.942Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -21,6 +21,15 @@
     "2026-12-07_134600-changelog-ds-parity.md"
   ],
   "commits": [
+    {
+      "sha": "1ae4076",
+      "full": "1ae4076a5a86287b2c4ec309834e232d81029f99",
+      "date": "2026-12-07",
+      "time": "18:21",
+      "subject": "docs(plan): mark Tasks 20-22 done — Gate 3 open [plan:2026-10-13_233337-ops3d-twin-work.md#phase-03]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-03"
+    },
     {
       "sha": "87cd21a",
       "full": "87cd21ad01139837f331e96fbda8284be9e7c301",
