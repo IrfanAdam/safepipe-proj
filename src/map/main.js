@@ -114,6 +114,19 @@ const SEL_KEY = 'ops3d-map-selected';
 const COUNTRY_CENTER = [47.6, 40.15];
 const COUNTRY_ZOOM = Z_MIN; // country home IS the journey floor — one source, never a matching literal
 const MAP_FLOOR = 1.0;
+// WHEEL-SPEED: MapLibre's native defaults (wheel 1/450, trackpad 1/100)
+// were built for z0..z10 country travel. At the ops site (z13.17) one 100px
+// wheel notch moved ~0.17 zoom — the owner read the site as "extremely slow"
+// and had to spin the wheel repeatedly to cross one facility. Raise both to
+// 1/150 and 1/50 explicitly: the same single notch is now ~0.40 zoom and a
+// small trackpad delta ~0.14, with the sigmoid still compressing large
+// flings, so a tick cannot skip past the z14 ceiling or the z11.5 handoff.
+// These are the single source for BOTH lanes: the native scrollZoom handler
+// (wired below) and the in-band band takeover (installBandTakeover) mirror
+// the same numbers, so scrolling from the site down through the journey band
+// never changes speed at the handoff seam.
+const WHEEL_ZOOM_RATE = 1 / 150;
+const TRACK_ZOOM_RATE = 1 / 50;
 
 const errors = [];
 window.addEventListener('error', (e) => errors.push('ERR: ' + (e.message || e.error)));
@@ -8097,9 +8110,10 @@ function guardEaseQueue(map) {
 function installBandTakeover() {
   // Native rates, mirrored from the scroll handler so in-band speed matches:
   // trackpad ticks are small and fast, wheel ticks large and slow; line-mode
-  // deltas scale like the native lane.
-  const TRACK_RATE = 1 / 100;
-  const WHEEL_RATE = 1 / 450;
+  // deltas scale like the native lane. Sourced from WHEEL_ZOOM_RATE /
+  // TRACK_ZOOM_RATE so the band can never drift from map.scrollZoom.
+  const TRACK_RATE = TRACK_ZOOM_RATE;
+  const WHEEL_RATE = WHEEL_ZOOM_RATE;
   const onWheel = (e) => {
     try {
       if (!mapRef || !e || e.ctrlKey) return;
@@ -8927,6 +8941,21 @@ async function boot() {
     // on zoom events (scrolltrigger.js installZoomJourney). Re-assert the
     // enabled state + the min/max caps in case a control path changed them.
     try { if (map.scrollZoom) map.scrollZoom.enable(); } catch { /* best-effort */ }
+    // Explicit responsive rates — see WHEEL_ZOOM_RATE / TRACK_ZOOM_RATE. Set
+    // AFTER enable (enable() early-returns when already enabled, so it cannot
+    // clobber these). Both setters are guarded individually: an older
+    // MapLibre without the API keeps the built-in 1/450 + 1/100 instead of
+    // throwing during boot.
+    try {
+      if (map.scrollZoom && typeof map.scrollZoom.setWheelZoomRate === 'function') {
+        map.scrollZoom.setWheelZoomRate(WHEEL_ZOOM_RATE);
+      }
+    } catch { /* rate set is best-effort */ }
+    try {
+      if (map.scrollZoom && typeof map.scrollZoom.setZoomRate === 'function') {
+        map.scrollZoom.setZoomRate(TRACK_ZOOM_RATE);
+      }
+    } catch { /* rate set is best-effort */ }
     try { if (map.touchZoomRotate) map.touchZoomRotate.enable(); } catch { /* best-effort */ }
     try { if (typeof map.setMinZoom === 'function') map.setMinZoom(MAP_FLOOR); } catch { /* best-effort */ }
     try { if (typeof map.setMaxZoom === 'function') map.setMaxZoom(Z_MAX); } catch { /* best-effort */ }
