@@ -120,14 +120,21 @@ test('zoom driver defers its detail work during a live wheel burst', () => {
   assert.ok(gates >= 4, `zoom driver gates detail on the burst state (found ${gates})`);
 });
 
-test('site pass-through: trusted wheel above the handoff is never swallowed', () => {
+test('site pass-through: canvas stays native, the sibling blip keeps the clone', () => {
   const flip = between('function installWheelFlip(', 'function installAnchorGuard', 'flip lane');
   const passAt = flip.indexOf('zNow > Z_HANDOFF + 0.5');
   const preventAt = flip.indexOf('e.preventDefault()');
   assert.ok(passAt > 0, 'the site pass-through exists');
   assert.ok(preventAt > passAt, 'the pass-through returns before any preventDefault/clone');
-  const passBody = flip.slice(passAt, flip.indexOf('return;', passAt));
-  assert.ok(!passBody.includes('preventDefault'), 'above the handoff nothing is preventDefaulted');
-  assert.ok(!passBody.includes('dispatchEvent'), 'above the handoff no synthetic clone is replayed');
+  const branchEnd = flip.indexOf('// GESTURE CACHE', passAt);
+  assert.ok(branchEnd > passAt, 'the site branch ends before the flip clone path');
+  const passBody = flip.slice(passAt, branchEnd);
+  // Canvas targets stay native; the sibling pin overlay must be replayed.
+  assert.ok(passBody.includes('laneEl.contains(t)'), 'the canvas container is recognized as native land');
+  assert.ok(passBody.includes("document.getElementById('map-pins')"), 'the sibling blip layer is recognized');
+  assert.ok(passBody.includes('if (inLane) return;'), 'a wheel on the canvas is left to native scrollZoom');
+  assert.ok(passBody.includes('if (!inPins) return;'), 'HUD/panel/input targets are never hijacked');
+  assert.ok(!/e\.preventDefault\(\)/.test(passBody), 'the site branch itself never preventDefaults');
+  assert.ok(!/dispatchEvent/.test(passBody), 'the site branch itself never replay-dispatchs');
   assert.ok(flip.includes('laneEl.dispatchEvent(clone)'), 'below the handoff the flip still passes a clone');
 });

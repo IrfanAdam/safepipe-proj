@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T19:28:41.259Z",
+  "generated": "2026-12-07T19:33:45.314Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -21,6 +21,15 @@
     "2026-12-07_134600-changelog-ds-parity.md"
   ],
   "commits": [
+    {
+      "sha": "540f909",
+      "full": "540f9096afa73dde9c47e78fec38c299c9dff3c1",
+      "date": "2026-12-08",
+      "time": "00:58",
+      "subject": "feat(ops): stack bottom-right overlays + history toggle [plan:2026-10-13_233337-ops3d-twin-work.md#phase-05]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-05"
+    },
     {
       "sha": "c1de75a",
       "full": "c1de75aa011aba4c239f2bc1f7a7dac1d27d5065",
@@ -7863,11 +7872,9 @@
   ],
   "wip": [
     "public/version.json",
-    "src/ops3d/hud.css",
-    "src/ring2/hud-overlays.js",
-    "src/ring2/hud.js",
-    "src/ring2/main.js",
-    "src/ring2/time/hud-time.css",
-    "tests/ring2-hud-bottomstack.test.js"
+    "src/map/main.js",
+    "tests/map-wheel-hotpath.test.js",
+    "tests/map-wheel-site-blip.browser.test.js",
+    "tests/map-wheel-site-blip.test.js"
   ]
 }

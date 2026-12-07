@@ -8815,7 +8815,7 @@ function installWheelFlip(rootEl, laneEl, ctx) {
   try { rootEl.__wheelFlipInstalled = true; } catch { /* flag best-effort */ }
   rootEl.addEventListener('wheel', (e) => {
     try {
-      if (e.__zoomFlipped) return;
+      if (e.__zoomFlipped || e.defaultPrevented) return;
       if (e.ctrlKey) return;
       const dy = +e.deltaY;
       if (!Number.isFinite(dy) || dy === 0) return;
@@ -8824,18 +8824,35 @@ function installWheelFlip(rootEl, laneEl, ctx) {
       // heavy loader or detail pass can run between two ticks of one gesture.
       noteScrollTick();
       noteScrollGesture();
-      // SITE PASS-THROUGH (owner bug 2026-12-07): above the handoff the
-      // journey is over and MapLibre's native scrollZoom must see the
-      // TRUSTED wheel. This lane used to preventDefault + replay a synthetic
-      // clone for every plain wheel; at the site that killed wheel zoom
-      // outright while +/- kept working. Pass the trusted event straight
-      // through (no preventDefault, no stopPropagation, no clone) once the
-      // camera is past the handoff band. Everything at/below the handoff
-      // keeps the flip.
+      // SITE PASS-THROUGH (owner bug 2026-12-07; blip fix 2026-12-08): above
+      // the handoff the journey is over and MapLibre's native scrollZoom must
+      // see the TRUSTED wheel when it lands on the canvas. This lane used to
+      // preventDefault + replay a synthetic clone for every plain wheel; at
+      // the site that killed wheel zoom outright while +/- kept working.
+      // Pass canvas targets straight through (no preventDefault, no clone).
+      // BUT the blip/pin overlay (#map-pins) is a SIBLING of #map (appended
+      // to #app): a wheel over the centre SANGACHAL dot bubbles #map-pins ->
+      // #app and never reaches the canvas container, where scrollZoom
+      // listens. Those targets keep the sign-flipped clone below, at the same
+      // cursor anchor. Any other HUD/panel/input target is never hijacked.
       try {
         const zNow = ctx && ctx.map && typeof ctx.map.getZoom === 'function' ? +ctx.map.getZoom() : null;
-        if (Number.isFinite(zNow) && zNow > Z_HANDOFF + 0.5) return;
-      } catch { /* zoom read is best-effort */ }
+        if (Number.isFinite(zNow) && zNow > Z_HANDOFF + 0.5) {
+          const t = e.target;
+          let inLane = false;
+          try {
+            inLane = !!(laneEl && typeof laneEl.contains === 'function' && laneEl.contains(t));
+          } catch { inLane = false; }
+          if (inLane) return; // canvas: native scrollZoom owns the tick
+          let inPins = false;
+          try {
+            const pins = document.getElementById('map-pins');
+            inPins = !!(pins && typeof pins.contains === 'function' && pins.contains(t));
+          } catch { inPins = false; }
+          if (!inPins) return; // HUD/panel/input: leave the wheel alone
+          // Pin/blip overlay: fall through to the flip clone below.
+        }
+      } catch { /* zoom/target reads are best-effort */ }
       // GESTURE CACHE: the flip lane also runs per tick, so the project +
       // rect reads (and the unwind record) are paid ONCE per burst. The
       // anchor stays valid for the whole gesture: the site point and the
