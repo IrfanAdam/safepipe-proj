@@ -8489,5 +8489,43 @@
     }
    ]
   }
+ ],
+ "2026-12-07_134600-changelog-ds-parity.md": [
+  {
+   "sha": null,
+   "date": "2026-12-07",
+   "time": "13:51",
+   "hash": "96243060",
+   "sections": [
+    {
+     "head": "Phase 1 — Changelog parity + preflight {#phase-1}",
+     "hash": "ea8d1be2",
+     "state": "0/3"
+    },
+    {
+     "head": "Phase 2 — DS triad: tokens generator, gate, gallery canonical {#phase-2}",
+     "hash": "7ecabbb8",
+     "state": "0/3"
+    }
+   ]
+  },
+  {
+   "sha": null,
+   "date": "2026-12-07",
+   "time": "13:53",
+   "hash": "0b280312",
+   "sections": [
+    {
+     "head": "Phase 1 — Changelog parity + preflight {#phase-1}",
+     "hash": "b252ac28",
+     "state": "0/3"
+    },
+    {
+     "head": "Phase 2 — DS triad: tokens generator, gate, gallery canonical {#phase-2}",
+     "hash": "7ecabbb8",
+     "state": "0/3"
+    }
+   ]
+  }
  ]
 }

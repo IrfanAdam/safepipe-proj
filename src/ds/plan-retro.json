@@ -394,5 +394,11 @@
   "plan": "2026-10-19_150735-changelog-readability.md",
   "anchor": "phase-14",
   "note": "mobile-responsive gallery page — landed without a trailer; nearest owner is the changelog plan, Task 18 mobile drawer pass (phase-14)"
+ },
+ {
+  "sha": "69f27ba",
+  "plan": "2026-10-18_172008-supabase-scheduling-migration.md",
+  "anchor": null,
+  "note": "preflight hygiene-map LOW: .gitignore-only (vercel/dotenv local files), no trailer; attached to the plan live at commit date (same-day), hygiene not scope work"
  }
 ]

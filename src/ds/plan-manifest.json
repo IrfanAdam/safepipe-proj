@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T08:04:09.983Z",
+  "generated": "2026-12-07T08:22:45.353Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -17,9 +17,37 @@
     "2026-10-15_120000-safepipe-changelog-timeline.md",
     "2026-10-17_180000-safepipe-smooth-scheduling.md",
     "2026-10-18_172008-supabase-scheduling-migration.md",
-    "2026-10-19_150735-changelog-readability.md"
+    "2026-10-19_150735-changelog-readability.md",
+    "2026-12-07_134600-changelog-ds-parity.md"
   ],
   "commits": [
+    {
+      "sha": "a75d655",
+      "full": "a75d655df752d3be614b38ee2cf402c29a3fb239",
+      "date": "2026-12-07",
+      "time": "13:52",
+      "subject": "refactor(changelog): extract anchor/cancelled/filter-menu/cursor-tip seams [plan:2026-12-07_134600-changelog-ds-parity.md#phase-1]",
+      "plan": "2026-12-07_134600-changelog-ds-parity.md",
+      "anchor": "phase-1"
+    },
+    {
+      "sha": "0b6400e",
+      "full": "0b6400e75846c8596411c311f31c7ead7b33688f",
+      "date": "2026-12-07",
+      "time": "13:50",
+      "subject": "feat(ds): restore build-tokens generator, regenerate tokens.css [plan:2026-12-07_134600-changelog-ds-parity.md#phase-2] [lane-3]",
+      "plan": "2026-12-07_134600-changelog-ds-parity.md",
+      "anchor": "phase-2"
+    },
+    {
+      "sha": "28b3d4b",
+      "full": "28b3d4b941cd75b3f0f1d7b36fb6b6ad76ec4a0a",
+      "date": "2026-12-07",
+      "time": "13:24",
+      "subject": "fix(twin): time bar field spacing [plan:2026-10-13_233337-ops3d-twin-work.md#phase-03] [lane-ui]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-03"
+    },
     {
       "sha": "7f387c2",
       "full": "7f387c29fcc47544a273d200fae56b639e5dce73",
@@ -179,6 +207,15 @@
       "date": "2026-12-06",
       "time": "22:15",
       "subject": "chore(ds): sync plan manifest [plan:2026-10-15_120000-safepipe-changelog-timeline.md#task-3]",
+      "plan": "2026-10-15_120000-safepipe-changelog-timeline.md",
+      "anchor": "task-3"
+    },
+    {
+      "sha": "84bd016",
+      "full": "84bd016505311a8d8bf2e1396fbcab792ced62ea",
+      "date": "2026-12-06",
+      "time": "22:14",
+      "subject": "test(changelog): seal stale 10-open expectation, production-ready shipped [plan:2026-10-15_120000-safepipe-changelog-timeline.md#task-3] · eval",
       "plan": "2026-10-15_120000-safepipe-changelog-timeline.md",
       "anchor": "task-3"
     },
@@ -1596,6 +1633,15 @@
       "anchor": "phase-03"
     },
     {
+      "sha": "a532011",
+      "full": "a5320118d9ad59cd48c7e590ddb4ef6ecd498639",
+      "date": "2026-10-20",
+      "time": "17:56",
+      "subject": "test(tokens): pin fallback-free radius + single 260px [plan:2026-10-11_202541-ops3d-v3-realworld-iteration.md#phase-03]",
+      "plan": "2026-10-11_202541-ops3d-v3-realworld-iteration.md",
+      "anchor": "phase-03"
+    },
+    {
       "sha": "a29dabf",
       "full": "a29dabf6e31a9f3a8cafe1710fc5b692617736c0",
       "date": "2026-10-20",
@@ -2388,6 +2434,15 @@
       "anchor": "phase-4"
     },
     {
+      "sha": "69f27ba",
+      "full": "69f27baf352bb5f4f87b66b8d683ae7a65eb22cc",
+      "date": "2026-10-18",
+      "time": "19:46",
+      "subject": "chore: ignore vercel/dotenv local files",
+      "plan": "2026-10-18_172008-supabase-scheduling-migration.md",
+      "anchor": null
+    },
+    {
       "sha": "edad00e",
       "full": "edad00ef696a6668cec715ba2d7a0b469d584dbe",
       "date": "2026-10-18",
@@ -2424,6 +2479,15 @@
       "anchor": "phase-4"
     },
     {
+      "sha": "d1b512f",
+      "full": "d1b512f7ca531c86dc9210c3cc6b19d60cfa1dba",
+      "date": "2026-10-18",
+      "time": "19:22",
+      "subject": "feat(schedule): Due-only pushes skip Vercel deploy [plan:2026-10-18_172008-supabase-scheduling-migration.md#phase-4]",
+      "plan": "2026-10-18_172008-supabase-scheduling-migration.md",
+      "anchor": "phase-4"
+    },
+    {
       "sha": "804c996",
       "full": "804c99640145587f8ac1a9acbf8cb09ca8a71e8d",
       "date": "2026-10-18",
@@ -2431,6 +2495,15 @@
       "subject": "feat(schedule): Supabase overlay + realtime wiring, write path to /api/schedule [plan:2026-10-18_172008-supabase-scheduling-migration.md#phase-3]",
       "plan": "2026-10-18_172008-supabase-scheduling-migration.md",
       "anchor": "phase-3"
+    },
+    {
+      "sha": "7623819",
+      "full": "7623819ba44b5bcaa95b567275b1d30ceae26042",
+      "date": "2026-10-18",
+      "time": "19:17",
+      "subject": "feat(schedule): Supabase-to-GitHub sync worker, skip-ci [plan:2026-10-18_172008-supabase-scheduling-migration.md#phase-4]",
+      "plan": "2026-10-18_172008-supabase-scheduling-migration.md",
+      "anchor": "phase-4"
     },
     {
       "sha": "739ef86",
@@ -2449,6 +2522,15 @@
       "subject": "docs(plan): Supabase scheduling migration plan, changelog format [plan:2026-10-18_172008-supabase-scheduling-migration.md#phase-1]",
       "plan": "2026-10-18_172008-supabase-scheduling-migration.md",
       "anchor": "phase-1"
+    },
+    {
+      "sha": "23e529e",
+      "full": "23e529e71261f34b0bd7dcf53b9856885ec85c75",
+      "date": "2026-10-18",
+      "time": "19:13",
+      "subject": "feat(schedule): Phase 2 write endpoint — owner-checked Supabase upsert, idempotent [plan:2026-10-18_172008-supabase-scheduling-migration.md#phase-2]",
+      "plan": "2026-10-18_172008-supabase-scheduling-migration.md",
+      "anchor": "phase-2"
     },
     {
       "sha": "82245ad",
@@ -2892,6 +2974,15 @@
       "anchor": "task-2"
     },
     {
+      "sha": "6afa65d",
+      "full": "6afa65d89addb812311845bb747b9827f511cfd8",
+      "date": "2026-10-17",
+      "time": "17:46",
+      "subject": "fix(schedule): tolerant head match + named unchanged reasons [plan:2026-10-17_180000-safepipe-smooth-scheduling.md#task-2]",
+      "plan": "2026-10-17_180000-safepipe-smooth-scheduling.md",
+      "anchor": "task-2"
+    },
+    {
       "sha": "bee684a",
       "full": "bee684ab969ac3dca37506cbc4f7ac0283a36bb9",
       "date": "2026-10-17",
@@ -3239,6 +3330,15 @@
       "date": "2026-10-17",
       "time": "01:27",
       "subject": "chore(2026-10-13_233337-ops3d-twin-work.md): set due 2026-10-22 [plan:2026-10-15_120000-safepipe-changelog-timeline.md#scheduling]",
+      "plan": "2026-10-15_120000-safepipe-changelog-timeline.md",
+      "anchor": "scheduling"
+    },
+    {
+      "sha": "dee38cd",
+      "full": "dee38cd82d0c3c325920a35c9a9e4da0e4cc63d6",
+      "date": "2026-10-17",
+      "time": "01:26",
+      "subject": "feat(changelog): /api/due needs zero env — owner + repo from Vercel context [plan:2026-10-15_120000-safepipe-changelog-timeline.md#scheduling]",
       "plan": "2026-10-15_120000-safepipe-changelog-timeline.md",
       "anchor": "scheduling"
     },
@@ -4881,6 +4981,15 @@
       "anchor": "phase-01"
     },
     {
+      "sha": "e9577f7",
+      "full": "e9577f79f7c062b961b18d5974c88acb4ab9a001",
+      "date": "2026-10-11",
+      "time": "22:09",
+      "subject": "test(ring2): pin coastline ground truth OSM vs twin shoreline, 4 transects, 1500m budget [plan:2026-10-11_202541-ops3d-v3-realworld-iteration.md#phase-01]",
+      "plan": "2026-10-11_202541-ops3d-v3-realworld-iteration.md",
+      "anchor": "phase-01"
+    },
+    {
       "sha": "f1b0427",
       "full": "f1b04278eaa1fbd7aafeca15a50998fab02b29be",
       "date": "2026-10-11",
@@ -5122,6 +5231,15 @@
       "subject": "fix(ring2): map 0x0 resize — Safari retina canvas stuck at 0x0, satellite blank at mix 100 [plan:2026-10-10_191500-ops3d-ring2-seamless-redo.md#phase-4]",
       "plan": "2026-10-10_191500-ops3d-ring2-seamless-redo.md",
       "anchor": "phase-4"
+    },
+    {
+      "sha": "3d51ca7",
+      "full": "3d51ca7632556286e3db2be498f6e52e5440f02c",
+      "date": "2026-10-11",
+      "time": "02:15",
+      "subject": "chore: ignore temp probes _ring2-*.mjs, shot.mjs",
+      "plan": "2026-10-10_191500-ops3d-ring2-seamless-redo.md",
+      "anchor": null
     },
     {
       "sha": "d59372b",
@@ -7357,7 +7475,12 @@
     }
   ],
   "wip": [
-    "src/ring2/time/hud-time.css",
-    "src/ring2/time/hud-time.js"
+    "public/version.json",
+    "src/ds/plan-retro.json",
+    ".hermes/plans/2026-12-07_134600-changelog-ds-parity.md",
+    "scripts/ds-gate.mjs",
+    "scripts/preflight.mjs",
+    "tests/changelog-parity.test.js",
+    "tests/ds-tokens.test.js"
   ]
 }
