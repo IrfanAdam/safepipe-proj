@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T11:10:19.689Z",
+  "generated": "2026-12-07T11:10:47.786Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -21,6 +21,15 @@
     "2026-12-07_134600-changelog-ds-parity.md"
   ],
   "commits": [
+    {
+      "sha": "50ba543",
+      "full": "50ba5432129d85bba439843c52d6b7a6e840e812",
+      "date": "2026-12-07",
+      "time": "16:40",
+      "subject": "test(assets): contract validator [plan:2026-10-13_233337-ops3d-twin-work.md#phase-02]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-02"
+    },
     {
       "sha": "dc57b2f",
       "full": "dc57b2fde369c673512b7604fd872954e96e3709",
@@ -7558,8 +7567,7 @@
   "wip": [
     "package.json",
     "public/version.json",
-    "scripts/check-assets.mjs",
-    "tests/assets-contract.test.js",
+    "scripts/capture-twin-evidence.mjs",
     "tests/deploy-stamp.test.js"
   ]
 }
