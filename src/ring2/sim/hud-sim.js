@@ -44,7 +44,18 @@ export function mountSimHud(root, { getField = () => null, onPreset = () => {}, 
   const badge = el('span', 'ring2-sim__badge', 'MODELED');
   badge.setAttribute('data-testid', 'sim-modeled');
   head.appendChild(badge);
+  const toggle = el('button', 'ring2-sim__toggle', '+');
+  toggle.type = 'button';
+  toggle.setAttribute('data-testid', 'sim-toggle');
+  toggle.setAttribute('aria-expanded', 'false');
+  toggle.setAttribute('aria-label', 'Expand simulation panel');
+  head.appendChild(toggle);
   panel.appendChild(head);
+
+  // Everything the operator can change lives in __body so the panel can open
+  // as a MODELED header only; expanding restores each control untouched.
+  const body = el('div', 'ring2-sim__body');
+  panel.appendChild(body);
 
   const presets = el('div', 'ring2-sim__presets');
   const buttons = new Map();
@@ -59,7 +70,7 @@ export function mountSimHud(root, { getField = () => null, onPreset = () => {}, 
     buttons.set(name, btn);
     presets.appendChild(btn);
   }
-  panel.appendChild(presets);
+  body.appendChild(presets);
 
   const seedRow = el('div', 'ring2-sim__row');
   const seedLabel = el('label', 'ring2-sim__seed');
@@ -77,7 +88,7 @@ export function mountSimHud(root, { getField = () => null, onPreset = () => {}, 
     if (e.key === 'Enter') onSeed(seedInput.value);
   });
   seedRow.appendChild(applyBtn);
-  panel.appendChild(seedRow);
+  body.appendChild(seedRow);
 
   const runRow = el('div', 'ring2-sim__row');
   const runBtn = el('button', 'ring2-sim__run', 'RUN SIM');
@@ -88,20 +99,36 @@ export function mountSimHud(root, { getField = () => null, onPreset = () => {}, 
   const clock = el('span', 'ring2-sim__clock', 'LIVE');
   clock.setAttribute('data-testid', 'sim-clock');
   runRow.appendChild(clock);
-  panel.appendChild(runRow);
+  body.appendChild(runRow);
 
   const preview = el('canvas', 'ring2-sim__preview');
   preview.width = 168;
   preview.height = 112;
   preview.setAttribute('data-testid', 'sim-preview');
-  panel.appendChild(preview);
-  panel.appendChild(el('div', 'ring2-sim__caption', 'MODELED SUBSIDENCE · 0–2 M · NOT SURVEY DATA'));
+  body.appendChild(preview);
+  body.appendChild(el('div', 'ring2-sim__caption', 'MODELED SUBSIDENCE · 0–2 M · NOT SURVEY DATA'));
   const stats = el('div', 'ring2-sim__stats', 'PEAK — · SEED —');
   stats.setAttribute('data-testid', 'sim-stats');
-  panel.appendChild(stats);
-  panel.appendChild(el('div', 'ring2-sim__note', 'same seed → same field'));
+  body.appendChild(stats);
+  body.appendChild(el('div', 'ring2-sim__note', 'same seed → same field'));
 
   root.appendChild(panel);
+
+  // Owner feedback: SIMULATION opened as a full instrument stack over the
+  // scene. It now starts as SIMULATION + MODELED + expand, and the whole body
+  // (presets/seed/run/preview/stats/note) returns exactly as built.
+  let collapsed = true;
+  panel.dataset.collapsed = 'true';
+  function setCollapsed(next) {
+    collapsed = Boolean(next);
+    panel.dataset.collapsed = collapsed ? 'true' : 'false';
+    toggle.textContent = collapsed ? '+' : '–';
+    toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    toggle.setAttribute('aria-label', collapsed ? 'Expand simulation panel' : 'Collapse simulation panel');
+    return collapsed;
+  }
+  toggle.addEventListener('click', () => setCollapsed(!collapsed));
+  setCollapsed(true);
 
   const wm = el('div', 'ring2-sim__watermark');
   wm.setAttribute('data-testid', 'sim-watermark');
@@ -158,8 +185,10 @@ export function mountSimHud(root, { getField = () => null, onPreset = () => {}, 
   }
 
   return {
-    els: { panel, wm, wmText, wmDetail, preview, stats, seedInput, runBtn, clock, buttons },
+    els: { panel, body, head, toggle, wm, wmText, wmDetail, preview, stats, seedInput, runBtn, clock, buttons },
     render,
+    setCollapsed,
+    isCollapsed: () => collapsed,
     dispose() {
       try { panel.remove(); } catch { /* teardown is best-effort */ }
       try { wm.remove(); } catch { /* teardown is best-effort */ }

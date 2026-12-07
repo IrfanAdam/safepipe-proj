@@ -36,7 +36,42 @@
   gap: var(--ops-pad-y);
 }
 
+/* Header-only default: SIMULATION + MODELED + expand stay; the instrument
+ * stack (presets, seed, run, preview, stats, note) is restored on expand. */
+.ring2-sim[data-collapsed="true"] .ring2-sim__body {
+  display: none;
+}
+
+.ring2-sim__body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.ring2-sim__toggle {
+  flex: 0 0 auto;
+  min-width: 18px;
+  padding: 0;
+  background: none;
+  border: 1px solid var(--ops-border-strong);
+  color: var(--ops-ink);
+  font: inherit;
+  font-size: 11px;
+  line-height: 14px;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+
+.ring2-sim__toggle:hover,
+.ring2-sim__toggle:focus-visible {
+  border-color: var(--ops-amber-watch);
+  color: var(--ops-pale);
+  outline: none;
+}
+
 .ring2-sim__title {
+  flex: 1 1 auto;
   font-size: var(--ops-fs-title);
   letter-spacing: 0.16em;
 }

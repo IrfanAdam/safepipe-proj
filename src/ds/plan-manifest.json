@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T15:45:57.083Z",
+  "generated": "2026-12-07T15:46:17.499Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -21,6 +21,15 @@
     "2026-12-07_134600-changelog-ds-parity.md"
   ],
   "commits": [
+    {
+      "sha": "2bdcf10",
+      "full": "2bdcf10432382e9513f572970f268e6b4cd4081c",
+      "date": "2026-12-07",
+      "time": "21:01",
+      "subject": "fix(ops): minimised panels + stable panel scrolling [#phase-05] [plan:2026-10-13_233337-ops3d-twin-work.md#phase-05]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-05"
+    },
     {
       "sha": "453fe82",
       "full": "453fe8221951f4219da6e80c3aaf5d6fdd7b1602",
@@ -7709,14 +7718,10 @@
     }
   ],
   "wip": [
-    "ops3d-ring2.html",
     "public/version.json",
-    "src/ring2/ops/actions-panel.js",
-    "src/ring2/ops/actions.css",
-    "src/ring2/ops/ops-panel.js",
-    "src/ring2/ops/ops.css",
-    "tests/helpers/panel-fake-dom.mjs",
-    "tests/ring2-actions-ui.test.js",
-    "tests/ring2-ops-panels-min.test.js"
+    "scripts/panels-probe.mjs",
+    "src/ring2/sim/hud-sim.js",
+    "src/ring2/sim/sim.css",
+    "tests/ring2-sim-panel-min.test.js"
   ]
 }
