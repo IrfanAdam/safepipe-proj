@@ -229,12 +229,12 @@ test('radius unification: one source, three consumers, one fade band', () => {
   const overlays = srcOf('../src/ring2/overlays.js');
   assert.ok(overlays.includes('uRingR = { value: RING_RADIUS_M }'), 'clip shader reads RING_RADIUS_M');
   assert.ok(overlays.includes('uFadeIn = { value: RIM_FADE_IN }'), 'clip fade shares the rim band');
-  assert.ok(overlays.includes('uRimR = { value: RING_RADIUS_M }'), 'rim vignette reads RING_RADIUS_M');
   // Numeric agreement: the clip shader fades overlays as
-  // 1-smoothstep(0.9R,R,rr) (opaque inside, gone at R) while the rim
-  // vignette darkens as smoothstep(0.9R,R,rr) (clear inside, MASK_COL at
-  // R) — complementary laws on the SAME band edges, so the dissolve hands
-  // over with no step.
+  // 1-smoothstep(0.9R,R,rr) (opaque inside, gone at R), and rimFadeAlpha()
+  // in drape.js is the same cubic on the SAME band edges — the tested CPU
+  // law and the shipped GLSL stay one band. (The rim vignette mesh that
+  // used to paint the complement inside the disc was removed by owner call:
+  // it darkened the land edge into black.)
   const smooth = (a, b, x) => {
     const u = Math.min(1, Math.max(0, (x - a) / (b - a)));
     return u * u * (3 - 2 * u);

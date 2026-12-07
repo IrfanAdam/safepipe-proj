@@ -31,7 +31,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { SANGACHAL, VEX, RING_RADIUS_M, EXTENT_M } from './site.js';
 import { MAP_MAX_PITCH_DEG, MAP_TRUE_FOV_DEG, TWIN_MIN_RANGE_M, TWIN_MAX_RANGE_M, tiltFadeForPitch } from './sync.js';
 import { sampleH, sampleSource, onStatus, getStatus } from './field.js';
-import { DRAPE_LIFTS, RIM_FADE_IN, RIM_TILT_GAIN } from './drape.js';
+import { DRAPE_LIFTS, RIM_FADE_IN } from './drape.js';
 import { ringRevealForProgress, TWIN_CONTENT_SAMPLE_N, TWIN_CONTENT_MID_DIV, TWIN_RGBA_STRIDE, TWIN_PIXEL_FIRST, TWIN_PIXEL_STEP, twinContentFromRgba } from './sector.js';
 import { PIXEL_RATIO_CAP, resolvePixelRatio } from './perf-budgets.js';
 import { TIER } from './facilities/dims.js';
@@ -1038,108 +1038,9 @@ function edgeFade(x, z) {
     group.add(mesh);
   }
 
-  /* Rim-fade material handle: refreshed by every buildRimFade() so the
-   * per-frame tilt feed below always hits the live program. */
-  let rimFadeMat = null;
-  /* Rim-uniform dedup: the per-frame tilt feed writes uTiltT/uCamDir every
-   * tick; repeats at rest write nothing (1e-4 quantization in a smoothstep
-   * width law is invisible). Reset on every rim rebuild (fresh program). */
-  let lastRimKey = null;
   /* Pill-loop dedup epoch: rebuild() swaps the label set, forcing one re-walk. */
   let pillEpoch = 0;
   let lastPillFp = null;
-
-  /* Periphery vignette: a MASK_COL annulus INSIDE the disc, DEM-draped
-   * like the ground, with the falloff evaluated PER PIXEL in the fragment
-   * shader as smoothstep(inner, R, |world.xz|) — a pure function of
-   * ground-plane distance from the disc center, base curve identical to
-   * rimFadeAlpha() in drape.js (GLSL smoothstep is the same cubic, pinned
-   * by tests/ring2-drape.test.js).
-   *
-   * Why fragment, not vertex alpha: the old mesh baked alpha per VERTEX
-   * on a coarse annulus and let the GPU linearly interpolate across ~170 m
-   * cells, which skewed per side under perspective. A per-pixel
-   * length(vWorld.xz) falloff is radially symmetric by construction;
-   * tilt can't skew it because only the VERTICES ride the DEM (y), while
-   * the fade reads the ground-plane radius (x, z).
-   *
-   * Tilt compensation (owner call): top-down the uniform band is even, but
-   * at tilt the near (camera-side) rim compressed to a hard cut while the
-   * far rim stayed soft (pixel-measured ~3.5 px vs ~7 px at 60° pitch).
-   * The INNER radius therefore breathes with view alignment: the band
-   * widens on the camera side and narrows opposite, scaled by pitch
-   * (uTiltT = 0 at nadir, so top-down is exactly the uniform band), which
-   * equalizes on-screen softness all around at every tilt. Gain lives in
-   * drape.js RIM_TILT_GAIN; the width law mirrors rimWidthMult() there.
-   * The annulus runs in to 0.8 R for headroom (the widened inner edge
-   * never exceeds it); fragments below alpha 0.004 discard, so the extra
-   * ring is invisible. Alpha still reaches 1 exactly at R where the opaque
-   * outside mask takes over: one continuous dissolve.
-   *
-   * renderOrder 5 draws it over every overlay (paint order composites,
-   * nothing writes depth). Never registered for emphasis: the rim must
-   * dissolve at mix 0 too. Skipped by the ring-clip pass (it IS a fade).
-   * userData.rimRadial marks the fragment implementation for the probe
-   * lane; userData.rimShader carries the compiled uniforms so updateControls
-   * can feed the per-frame tilt (pan-aware: measured off the orbit target).
-   * [plan:2026-10-10_191500-ops3d-ring2-seamless-redo.md#phase-4] */
-  function buildRimFade() {
-    const THETA = 220, PHI = 8;
-    const g = track(new THREE.RingGeometry(RING_RADIUS_M * 0.8, RING_RADIUS_M, THETA, PHI));
-    g.rotateX(-Math.PI / 2);
-    const p = g.getAttribute('position');
-    const n = p.count;
-    for (let i = 0; i < n; i++) {
-      const x = p.getX(i);
-      const z = p.getZ(i);
-      p.setY(i, sampleH(x, z) * VEX + DRAPE_LIFTS.RIM);
-    }
-    p.needsUpdate = true;
-    g.computeVertexNormals();
-    const m = track(new THREE.MeshBasicMaterial({
-      color: MASK_COL,
-      transparent: true,
-      depthWrite: false, side: THREE.DoubleSide,
-    }));
-    m.userData.rimRadial = true;
-    m.userData.rimFadeIn = RIM_FADE_IN;
-    m.onBeforeCompile = (sh) => {
-      sh.uniforms.uRimR = { value: RING_RADIUS_M };
-      sh.uniforms.uRimW0 = { value: RING_RADIUS_M * (1 - RIM_FADE_IN) };
-      sh.uniforms.uTiltGain = { value: RIM_TILT_GAIN };
-      sh.uniforms.uTiltT = { value: 0 };
-      sh.uniforms.uCamDir = { value: new THREE.Vector2(0, 1) };
-      sh.vertexShader =
-        'varying vec3 vRimW;\n' +
-        sh.vertexShader.replace(
-          '#include <begin_vertex>',
-          '#include <begin_vertex>\n vRimW = (modelMatrix * vec4(position, 1.0)).xyz;',
-        );
-      sh.fragmentShader =
-        'varying vec3 vRimW;\nuniform float uRimR;\nuniform float uRimW0;\nuniform float uTiltGain;\nuniform float uTiltT;\nuniform vec2 uCamDir;\n' +
-        sh.fragmentShader.replace(
-          // Same anchor as the ring-clip pass: opaque_fragment (end of
-          // main) — diffuseColor is only declared mid-main.
-          '#include <opaque_fragment>',
-          '{ float rr = length(vRimW.xz);' +
-          ' float s = dot(vRimW.xz / max(rr, 1e-3), uCamDir);' +
-          ' float wmul = max(1.0 + uTiltGain * uTiltT * s, 0.15);' +
-          ' float a = smoothstep(uRimR - uRimW0 * wmul, uRimR, rr);' +
-          ' if (a <= 0.004) discard; diffuseColor.a *= a; }\n#include <opaque_fragment>',
-        );
-      m.userData.rimShader = sh;
-    };
-    m.customProgramCacheKey = () => 'ring2-rimfade';
-    m.needsUpdate = true;
-    const mesh = new THREE.Mesh(g, m);
-    mesh.name = 'ring2-rimfade';
-    tagDerived(mesh);
-    mesh.renderOrder = 5;
-    mesh.frustumCulled = false;
-    group.add(mesh);
-    rimFadeMat = m;
-    lastRimKey = null; // fresh program holds defaults — force the next feed through
-  }
 
   /* Takeover ground (Issue 2): opaque DEM-draped twin terrain filling the
    * disc to exactly R. Polar grid with a true center vertex (no hole, no
@@ -1408,7 +1309,6 @@ function edgeFade(x, z) {
     const waterCells = buildWater();
     buildTwinGround();
     buildMask();
-    buildRimFade();
     buildCountPill(); // last: +N covers ring + pin + schematic + contour labels
     // Ring-clip + periphery fade: every overlay EXCEPT the ring itself, the
     // mask (it IS the clipper), + label sprites dissolves over the outer
@@ -1416,7 +1316,7 @@ function edgeFade(x, z) {
     // read as a coverage boundary).
     // Sprites (pills/labels) stay unclipped by design.
     group.traverse((o) => {
-      if (!o.material || o.isSprite || o.name === 'ring2-ring' || o.name === 'ring2-mask' || o.name === 'ring2-rimfade' || o.name === 'ring2-ground') return;
+      if (!o.material || o.isSprite || o.name === 'ring2-ring' || o.name === 'ring2-mask' || o.name === 'ring2-ground') return;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       for (const m of mats) {
         if (!m || m.userData.ringClipped) continue;
@@ -1578,27 +1478,6 @@ function edgeFade(x, z) {
       controls.target.y = sampleH(controls.target.x, controls.target.z) * VEX;
     } catch { /* field not ready — pose falls back with target.y as-is */ }
     updatePills();
-    // Rim tilt feed (pan-aware): pitch off the orbit target, azimuth off
-    // the camera-to-target ground direction. uTiltT is 0 at nadir, so the
-    // top-down fade is exactly the uniform band.
-    try {
-      const sh = rimFadeMat?.userData?.rimShader;
-      if (sh?.uniforms?.uTiltT) {
-        const dx = camera.position.x - controls.target.x;
-        const dz = camera.position.z - controls.target.z;
-        const dy = camera.position.y - (controls.target.y || 0);
-        const h = Math.hypot(dx, dz);
-        const tilt = 1 - Math.min(1, Math.max(0, dy / (Math.hypot(h, dy) || 1)));
-        const nx = h > 1e-6 ? dx / h : null;
-        const nz = h > 1e-6 ? dz / h : null;
-        const key = `${Math.round(tilt * 1e4)}|${nx === null ? '-' : Math.round(nx * 1e4)}|${nz === null ? '-' : Math.round(nz * 1e4)}`;
-        if (key !== lastRimKey) {
-          lastRimKey = key;
-          sh.uniforms.uTiltT.value = tilt;
-          if (nx !== null) sh.uniforms.uCamDir.value.set(nx, nz);
-        }
-      }
-    } catch { /* rim drives on without us */ }
     const t = perfClock.getElapsedTime();
     const flare = group.getObjectByName('flare-tip');
     if (flare) {

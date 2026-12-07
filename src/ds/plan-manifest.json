@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T07:12:04.724Z",
+  "generated": "2026-12-07T07:54:43.457Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -20,6 +20,15 @@
     "2026-10-19_150735-changelog-readability.md"
   ],
   "commits": [
+    {
+      "sha": "ac6b2d8",
+      "full": "ac6b2d88c11c9cdb12e595f283922275960f91e7",
+      "date": "2026-12-07",
+      "time": "12:42",
+      "subject": "feat(twin): time feed + weather/seismic provenance [plan:2026-10-13_233337-ops3d-twin-work.md#phase-03]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-03"
+    },
     {
       "sha": "37cd8dc",
       "full": "37cd8dc5931211f52142be2d7bd654cf1df8d657",
@@ -7312,12 +7321,6 @@
     }
   ],
   "wip": [
-    "docs/source-manifest.json",
-    "public/data/usgs-sangachal-30d.json",
-    "public/data/weather-sangachal-30d.json",
-    "src/ring2/feeds/seismic.js",
-    "src/ring2/feeds/weather.js",
-    "src/ring2/time/feed.js",
-    "src/ring2/time/work-orders.js"
+    "src/ring2/overlays.js"
   ]
 }
