@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T16:20:22.754Z",
+  "generated": "2026-12-07T17:31:46.836Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -21,6 +21,24 @@
     "2026-12-07_134600-changelog-ds-parity.md"
   ],
   "commits": [
+    {
+      "sha": "48301c2",
+      "full": "48301c2d12e70e0f106374685e8038c5681b85e8",
+      "date": "2026-12-07",
+      "time": "22:52",
+      "subject": "fix(map): make wheel zoom responsive at site scale [plan:2026-10-13_233337-ops3d-twin-work.md#phase-05]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-05"
+    },
+    {
+      "sha": "3d4ba88",
+      "full": "3d4ba88151d36113bb1595034e57e51888425afb",
+      "date": "2026-12-07",
+      "time": "22:11",
+      "subject": "fix(ops): route crew wander on OSM footpath/service network, bounded by asset supply [plan:2026-10-13_233337-ops3d-twin-work.md#phase-05]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-05"
+    },
     {
       "sha": "385e722",
       "full": "385e72284924eafec9a8054d0c3d7d6a035af891",
@@ -7772,7 +7790,9 @@
     }
   ],
   "wip": [
+    ".hermes/plans/2026-10-13_233337-ops3d-twin-work.md",
     "package.json",
+    "public/version.json",
     "tests/deploy-stamp.test.js"
   ]
 }

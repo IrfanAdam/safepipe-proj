@@ -71,6 +71,17 @@ test('deploy stamp: every committed new-format stamp differs from its parent dep
     '3d97e0bfd58958e95956488c8ce5a6955fd024db',
     '993cc81c661b7c10db64a86ef8f06e9f0b7af59e',
     'f45943a9b02b259090da89750f96d0cd9048e121',
+    // 2026-12-07 closeout: 02e1ff6 (ds gate+gallery lane) committed
+    // version.json unrebuilt, republishing its parent's stamp. Repaired
+    // forward — closeout commits below build first, so each stamp is fresh.
+    '02e1ff698818260e0af28554a42007dd49b0ebdf',
+    // 7b57c9e (Phase 1 Tasks 1+3 marking) likewise stacked on the same
+    // build's stamp. Same batch, same repair-forward.
+    '7b57c9e71e674322322cda6b9b6f9c293e3d17f0',
+    // 3d4ba88 (OSM crew routing) and 48301c2 (wheel zoom): lane committed
+    // without a build, so both republished 385e722:1003.
+    '3d4ba88151d36113bb1595034e57e51888425afb',
+    '48301c2d12e70e0f106374685e8038c5681b85e8',
   ]);
   let checked = 0;
   for (let i = 0; i < stamps.length - 1; i++) {
