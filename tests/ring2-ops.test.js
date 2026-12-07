@@ -13,7 +13,12 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { register } from 'node:module';
 import { readFileSync } from 'node:fs';
+
+// The layer + panel import their stylesheets side-effect only; map `.css` to
+// an empty module so the DOM regression below can mount the real modules.
+register('./css-stub-loader.mjs', import.meta.url);
 import * as THREE from 'three';
 import { buildRegistry } from '../src/ring2/assets/registry.js';
 import {
@@ -351,6 +356,161 @@ test('ping age visibly ages and crew-c is stale at a glance', () => {
   );
   const states = allCrewStates(geometries, T0);
   assert.equal(states.find((s) => s.id === 'crew-c').status === 'stale' || states.find((s) => s.id === 'crew-c').status !== 'moving', true);
+});
+
+/* ---------------- Task 28 regression: crew markers actually place ------- */
+//
+// The layer keeps crew elements as {btn, arrow, age} in `crewEls`, but
+// `place(node, …)` writes `node.style.transform`. The old code passed the
+// registry entry, so the first crew threw "Cannot set properties of undefined
+// (setting 'transform')" inside update(), the frame aborted, and all three
+// `.ops-crew` markers stayed at transform:null (see the Gate-5 probe). This
+// mounts the real layer in a minimal DOM and pins the browser-visible result.
+
+class FakeEl {
+  constructor(tag) {
+    this.tagName = String(tag).toUpperCase();
+    this.children = [];
+    this.parent = null;
+    this.attributes = {};
+    this.dataset = {};
+    this.style = { setProperty(k, v) { this[k] = v; } };
+    this._className = '';
+    this._text = '';
+    this._listeners = {};
+  }
+  get className() { return this._className; }
+  set className(v) { this._className = String(v); }
+  get textContent() { return this._text; }
+  set textContent(v) {
+    this._text = String(v);
+    if (v === '') this.children = [];
+  }
+  setAttribute(k, v) { this.attributes[k] = String(v); }
+  getAttribute(k) { return this.attributes[k] ?? null; }
+  appendChild(c) { c.parent = this; this.children.push(c); return c; }
+  addEventListener(t, fn) { (this._listeners[t] ??= []).push(fn); }
+  removeEventListener() {}
+  remove() {
+    if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this);
+    this.parent = null;
+  }
+  querySelector(sel) {
+    const cls = sel.replace(/^\./, '');
+    return fakeFind(this, (n) => n !== this && n.className.split(/\s+/).includes(cls));
+  }
+  getContext() { return null; }
+  getBoundingClientRect() {
+    return { left: 0, top: 0, right: 1440, bottom: 900, width: 1440, height: 900 };
+  }
+}
+
+function fakeFind(root, pred) {
+  if (pred(root)) return root;
+  for (const child of root.children) {
+    const hit = fakeFind(child, pred);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function fakeFindAll(root, pred, out = []) {
+  if (pred(root)) out.push(root);
+  for (const child of root.children) fakeFindAll(child, pred, out);
+  return out;
+}
+
+const fakeDoc = {
+  createElement: (tag) => new FakeEl(tag),
+  addEventListener: () => {},
+  removeEventListener: () => {},
+  fullscreenElement: null,
+};
+globalThis.document ??= fakeDoc;
+globalThis.getComputedStyle ??= () => ({ getPropertyValue: () => '' });
+
+function twinLayerHarness() {
+  const container = new FakeEl('div');
+  const camera = new THREE.PerspectiveCamera(36.87, 1440 / 900, 1, 50000);
+  camera.position.set(0, 26000, 0.03);
+  camera.lookAt(0, -10, 0);
+  camera.updateMatrixWorld();
+  return { container, camera };
+}
+
+const parseTranslate = (transform) => {
+  const m = /translate3d\((-?[\d.]+)px,\s*(-?[\d.]+)px/.exec(String(transform));
+  return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
+};
+
+test('every crew marker is placed on screen with a distinct position', async () => {
+  const { createTwinOpsLayer } = await import('../src/ring2/ops/twin-layer.js');
+  const { container, camera } = twinLayerHarness();
+  const layer = createTwinOpsLayer({ container, camera, registry });
+
+  assert.equal(layer.update(), true, 'a frame completes with crews mounted');
+  assert.equal(layer.stats().crews, 3);
+
+  const markers = fakeFindAll(container, (n) => n.className === 'ops-crew');
+  assert.equal(markers.length, 3, 'three modelled crew markers');
+
+  const placed = markers.map((node) => {
+    assert.match(String(node.style.transform), /^translate3d\(/,
+      `${node.dataset.crew}: transform is written (was null before the fix)`);
+    const p = parseTranslate(node.style.transform);
+    assert.ok(p, `${node.dataset.crew}: transform parses`);
+    assert.equal(node.style.opacity, '1', `${node.dataset.crew}: visible`);
+    assert.equal(node.style.pointerEvents, 'auto', `${node.dataset.crew}: hittable`);
+    return { id: node.dataset.crew, ...p };
+  });
+
+  assert.equal(new Set(placed.map((p) => `${p.x},${p.y}`)).size, 3,
+    `crew markers must not stack: ${JSON.stringify(placed)}`);
+  for (const p of placed) {
+    assert.ok(p.x > 0 && p.x < 1440, `${p.id}: x ${p.x} inside the layer`);
+    assert.ok(p.y > 0 && p.y < 900, `${p.id}: y ${p.y} inside the layer`);
+  }
+  layer.dispose();
+});
+
+test('stale crew-c paints data-stale + a STALE row, and keeps its position', async () => {
+  const { createTwinOpsLayer } = await import('../src/ring2/ops/twin-layer.js');
+  const { mountOpsPanel } = await import('../src/ring2/ops/ops-panel.js');
+  const { container, camera } = twinLayerHarness();
+  const layer = createTwinOpsLayer({ container, camera, registry });
+  layer.update();
+
+  let staleT = null;
+  for (let s = 0; s < 2000; s += 17) {
+    const ping = crewPingAt(CREWS[2], T0 + s * 1000);
+    if (ping.stale) { staleT = T0 + s * 1000; break; }
+  }
+  assert.ok(staleT, 'crew-c reaches a stale ping inside the window');
+  layer.refreshCrews(staleT);
+
+  const marker = fakeFindAll(container, (n) => n.className === 'ops-crew')
+    .find((n) => n.dataset.crew === 'crew-c');
+  assert.ok(marker, 'crew-c marker mounted');
+  assert.equal(marker.dataset.stale, 'true', 'stale marker is flagged');
+  assert.match(String(marker.style.transform), /^translate3d\(/,
+    'refreshCrews must not clobber the placement it does not own');
+  const age = fakeFind(marker, (n) => n.className === 'ops-crew__age');
+  assert.match(age.textContent, /m/, `aged ping reads in minutes: ${age.textContent}`);
+  assert.match(marker.title, /STALE/i, 'title names the stale status');
+
+  // The same states drive the WO/crew list row (the text side of the layer).
+  const root = new FakeEl('div');
+  const panel = mountOpsPanel(root, { registry, getCrewStates: () => layer.crewStates() });
+  panel.setCrewStates(layer.crewStates());
+  const rows = fakeFindAll(root, (n) => n.className === 'ops-crew-row');
+  assert.equal(rows.length, 3);
+  const staleRow = rows.find((n) => n.dataset.crew === 'crew-c');
+  assert.equal(staleRow.dataset.stale, 'true', 'crew row is flagged stale');
+  assert.equal(fakeFind(staleRow, (n) => n.className === 'ops-crew-row__status').textContent, 'STALE');
+  assert.equal(rows.filter((n) => n.dataset.stale === 'true').length, 1, 'only crew-c is stale');
+
+  panel.dispose();
+  layer.dispose();
 });
 
 /* ---------------- purity ---------------- */

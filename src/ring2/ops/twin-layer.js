@@ -302,7 +302,11 @@ export function createTwinOpsLayer({
     for (const state of crewStates) {
       const node = crewEls.get(state.id);
       if (!node) continue;
-      place(node, state.x, yAt(state.x, state.z) + 2.2, state.z, `c:${state.id}`);
+      // place() writes node.style.transform, so it takes the BUTTON — the
+      // registry entry is {btn, arrow, age} and passing it threw
+      // "Cannot set properties of undefined (setting 'transform')", which
+      // killed the whole frame and left every crew marker at transform:null.
+      place(node.btn, state.x, yAt(state.x, state.z) + 2.2, state.z, `c:${state.id}`);
     }
   }
 

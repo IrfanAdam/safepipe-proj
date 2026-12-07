@@ -1,9 +1,11 @@
 /* src/ring2/ops/actions.css — work-order approval panel (Phase 05, Task 29).
  * Token-only (--ops-* / --sp-*): dusk panel + chamfer-cut language shared with
- * the asset panel and time bar; no raw colours. Docked right, between the
- * right column and the bottom system cluster, so it never covers the time bar
- * (top-centre), the scale bar (bottom-centre) or the mix + system rows
- * (bottom-right: their tops sit at 100% - 102px, panel stops 110px short).
+ * the asset panel and time bar. Docked LEFT of the right-hand WO/crew column
+ * (ops.css `.ops-panel`: right: var(--ops-inset), width 300 px), so the
+ * approval queue never sits on top of the WO rows it is approving. The panel
+ * stops short of the time bar (top-centre), the scale bar (bottom-centre) and
+ * the mix + system rows (bottom-right: their tops sit at 100% - 102px, panel
+ * stops 110px short).
  *
  * Layout discipline at 1440x900 and down:
  *   - fixed header, note, status, queue header and audit chrome; only the
@@ -13,13 +15,19 @@
  *   - the queue header prints the visible slice (1–6 / 16) and the list wrap
  *     paints a bottom fade while more rows remain, so the second screen of
  *     work orders is discoverable without hovering the scrollbar.
+ *
+ * Geometry (1440x900, --ops-inset = 12px):
+ *   ops column  x 1128 → 1428   (right 12, w 300)
+ *   audit panel x  756 → 1116   (right 324 = inset + 312, w 360) — 12 px gutter
+ * Nothing overlaps, so DRAFT / REQUEST / APPROVE / EXECUTE hit-test themselves.
  */
 
 .ops-hud__ops {
   position: absolute;
   top: 230px;
-  right: var(--ops-inset);
-  width: min(360px, calc(100% - 2 * var(--ops-inset)));
+  /* Left of the WO/crew column: 12 px inset + 300 px column + 12 px gutter. */
+  right: calc(var(--ops-inset) + 312px);
+  width: min(360px, calc(100% - var(--ops-inset) * 2 - 312px));
   max-height: calc(100% - 340px);
   display: flex;
   flex-direction: column;
@@ -34,6 +42,8 @@
   line-height: 1.4;
   letter-spacing: 0.05em;
   pointer-events: auto;
+  /* Above the sim preview (.ring2-sim sits at --ops-z-hud and paints later). */
+  z-index: calc(var(--ops-z-hud) + 1);
   --cut: var(--ops-cut-lg);
   clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
 }
@@ -396,16 +406,33 @@
   opacity: 0.5;
 }
 
-/* Narrow HUD columns: keep the buttons legible and the meta ellipsis honest. */
+/* Narrow HUD columns: keep the buttons legible and the meta ellipsis honest.
+ * The width clamp keeps the left edge clear of the left asset panel
+ * (inset + 288 px), so the queue may shrink but never crosses it. */
 @media (max-width: 1180px) {
   .ops-hud__ops {
-    width: 320px;
+    width: min(320px, calc(100% - var(--ops-inset) - 606px));
+  }
+}
+
+/* <=1100: two right-hand panels can no longer sit side by side without
+ * crossing the left asset panel, so the approval queue hugs the ops column
+ * (6 px gutter), drops its top edge and lifts above the sim preview. Both
+ * panels stay mounted and every DRAFT/REQUEST/APPROVE/EXECUTE button stays
+ * pointer-reachable — nothing is hidden or clipped away. */
+@media (max-width: 1100px) {
+  .ops-hud__ops {
+    top: 196px;
+    right: calc(var(--ops-inset) + 306px);
+    width: min(300px, calc(100% - var(--ops-inset) - 606px));
+    max-height: calc(100% - 300px);
+    z-index: calc(var(--ops-z-hud) + 2);
   }
 }
 
 @media (max-width: 980px) {
   .ops-hud__ops {
-    width: 300px;
+    width: min(280px, calc(100% - var(--ops-inset) - 606px));
   }
 }
 

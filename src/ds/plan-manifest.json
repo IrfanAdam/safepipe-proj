@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T12:55:48.302Z",
+  "generated": "2026-12-07T14:39:28.742Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -21,6 +21,15 @@
     "2026-12-07_134600-changelog-ds-parity.md"
   ],
   "commits": [
+    {
+      "sha": "73cfedd",
+      "full": "73cfedd7ca9afeda608bbc6a2487fb939b1cf2f7",
+      "date": "2026-12-07",
+      "time": "18:27",
+      "subject": "docs(plan): mark Tasks 24-30 done — Gate 5 open [plan:2026-10-13_233337-ops3d-twin-work.md#phase-05]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-05"
+    },
     {
       "sha": "60e274a",
       "full": "60e274a426d7dad4f169e96a4546189d0543f880",
@@ -7664,9 +7673,12 @@
     }
   ],
   "wip": [
-    ".hermes/plans/2026-10-13_233337-ops3d-twin-work.md",
     "package.json",
     "public/version.json",
-    "tests/deploy-stamp.test.js"
+    "src/ring2/ops/actions.css",
+    "src/ring2/ops/twin-layer.js",
+    "tests/deploy-stamp.test.js",
+    "tests/ring2-actions-ui.test.js",
+    "tests/ring2-ops.test.js"
   ]
 }

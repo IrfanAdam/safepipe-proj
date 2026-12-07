@@ -255,6 +255,84 @@ test('collapsing hides the body but keeps the panel docked', () => {
   panel.dispose();
 });
 
+/* ---------------- Task 29 regression: the queue never sits on the WO rows ----
+ *
+ * Gate-5 probe: the approval panel docked at `right: var(--ops-inset)` with a
+ * 360 px width put its x range at 1068→1428, straight through the WO/crew
+ * column (1128→1428). APPROVE/EXECUTE hit-tested the `ops-wo-row__asset` span
+ * underneath, so approvals were unreachable. The panel now docks LEFT of that
+ * column. This pins the CSS geometry (the browser's own rects + hit-tests are
+ * captured by the Phase-05 probe on port 5206).
+ */
+
+const actionsCss = () => readFileSync(new URL('../src/ring2/ops/actions.css', import.meta.url), 'utf8');
+const opsCss = () => readFileSync(new URL('../src/ring2/ops/ops.css', import.meta.url), 'utf8');
+
+const OPS_INSET = 12; // design-system/ops-tokens.css: --ops-inset: var(--sp-spacing-md, 12px)
+
+const pick = (source, re, label) => {
+  const m = re.exec(source);
+  assert.ok(m, `actions.css is missing ${label}`);
+  return Number(m[1]);
+};
+
+/** Audit-panel rect from a CSS block, resolved against a viewport width. */
+function auditRect(block, vw, { doubleInset }) {
+  const right = OPS_INSET + pick(block, /right:\s*calc\(var\(--ops-inset\)\s*\+\s*(\d+)px\)/, 'right offset');
+  const cap = pick(block, /width:\s*min\((\d+)px/, 'width cap');
+  const reserve = doubleInset
+    ? pick(block, /calc\(100% - var\(--ops-inset\)\s*\*\s*2\s*-\s*(\d+)px\)/, 'width reserve')
+    : pick(block, /calc\(100% - var\(--ops-inset\)\s*-\s*(\d+)px\)/, 'width reserve');
+  const reserveTotal = doubleInset ? reserve + OPS_INSET * 2 : reserve + OPS_INSET;
+  const width = Math.min(cap, vw - reserveTotal);
+  return { x: vw - right - width, y: pick(block, /top:\s*(\d+)px/, 'top'), w: width };
+}
+
+function opsColumnRect(vw) {
+  const css = opsCss();
+  const right = /\.ops-panel\s*\{[^}]*?right:\s*var\(--ops-inset\)/s.test(css) ? OPS_INSET : NaN;
+  const width = pick(css.match(/\.ops-panel\s*\{([\s\S]*?)\}/)[1], /width:\s*(\d+)px/, '.ops-panel width');
+  const top = pick(css.match(/\.ops-panel\s*\{([\s\S]*?)\}/)[1], /top:\s*(\d+)px/, '.ops-panel top');
+  return { x: vw - right - width, y: top, w: width };
+}
+
+const overlapsX = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w;
+
+test('approval panel docks left of the WO/crew column at 1440x900 and 1280x800', () => {
+  const block = actionsCss().match(/\n\.ops-hud__ops \{([\s\S]*?)\n\}/)[1];
+  for (const [vw, vh] of [[1440, 900], [1280, 800]]) {
+    const audit = auditRect(block, vw, { doubleInset: true });
+    const ops = opsColumnRect(vw);
+    assert.ok(vh > audit.y && vh > ops.y, `${vw}: both panels start above the fold`);
+    assert.ok(!overlapsX(audit, ops),
+      `${vw}x${vh}: approval panel ${audit.x}→${audit.x + audit.w} must clear the WO column ${ops.x}→${ops.x + ops.w}`);
+    assert.ok(ops.x - (audit.x + audit.w) >= 6,
+      `${vw}: at least a 6 px gutter, got ${ops.x - (audit.x + audit.w)} px`);
+    assert.ok(audit.x >= OPS_INSET + 288, `${vw}: clears the left asset panel (inset + 288 px)`);
+  }
+});
+
+test('narrow fallback keeps the approval queue reachable without hiding a panel', () => {
+  const css = actionsCss();
+  const media = css.match(/@media \(max-width: 1100px\) \{([\s\S]*?)\n\}/);
+  assert.ok(media, 'a <=1100px fallback exists for the two-panel column');
+  const block = media[1];
+  assert.match(block, /z-index:\s*calc\(var\(--ops-z-hud\)\s*\+\s*2\)/, 'raised above the sim preview');
+  for (const [vw] of [[1100], [1024], [900]]) {
+    const audit = auditRect(block, vw, { doubleInset: false });
+    const ops = opsColumnRect(vw);
+    assert.ok(!overlapsX(audit, ops), `${vw}: still clear of the WO column (${audit.x}→${audit.x + audit.w})`);
+    assert.ok(audit.x >= OPS_INSET + 288, `${vw}: left edge ${audit.x} clears the asset panel`);
+    assert.ok(audit.w >= 150, `${vw}: ${audit.w} px is still a usable column for three buttons`);
+  }
+  // Neither panel is ever hidden: the only display:none targets the collapsed
+  // BODY of the queue, never the panel root or the ops column.
+  assert.doesNotMatch(css, /\.ops-hud__ops(?![-\w])[^{]*\{[^}]*display:\s*none/s, 'queue root is never hidden');
+  assert.match(css, /pointer-events:\s*auto/, 'queue keeps pointer input');
+});
+
+/* ---------------- purity of the panel surface ---------------- */
+
 test('actions.css is token-only (no raw colours)', () => {
   const css = readFileSync(new URL('../src/ring2/ops/actions.css', import.meta.url), 'utf8');
   assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b/, 'no raw hex');
