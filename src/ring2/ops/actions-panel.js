@@ -107,14 +107,23 @@ export function mountActionsPanel(root, { pipeline, onEvent = null } = {}) {
   auditList.setAttribute('data-testid', 'ops-audit');
   body.appendChild(auditList);
 
-  let collapsed = false;
-  collapse.addEventListener('click', () => {
-    collapsed = !collapsed;
+  let collapsed = true;
+  const applyCollapsed = () => {
     panel.classList.toggle('ops-hud__ops--collapsed', collapsed);
     collapse.textContent = collapsed ? '+' : '–';
     collapse.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    collapse.setAttribute('aria-label', collapsed ? 'Expand work order panel' : 'Collapse work order panel');
+  };
+  const setCollapsed = (next) => {
+    collapsed = Boolean(next);
+    applyCollapsed();
     if (!collapsed) scheduleRange();
-  });
+    return collapsed;
+  };
+  collapse.addEventListener('click', () => setCollapsed(!collapsed));
+  // Owner feedback: the approval queue opened expanded over the scene; it now
+  // starts as a compact header (title + count + expand) and restores fully.
+  applyCollapsed();
 
   const PHASES = Object.freeze([
     ['request', 'REQUEST'],
@@ -131,7 +140,34 @@ export function mountActionsPanel(root, { pipeline, onEvent = null } = {}) {
 
   let rows = new Map();
 
+  // Scroll/focus stability: buildRows() and renderAudit() rebuild their lists
+  // after every gate click, so the scroller offset (and the focused button)
+  // must survive the rebuild instead of snapping back to the top.
+  const captureScroller = (scroller, focusKeyOf) => {
+    const top = Number(scroller.scrollTop) || 0;
+    const active = globalThis.document?.activeElement ?? null;
+    const inside = !!(active && typeof scroller.contains === 'function' && scroller.contains(active));
+    return { top, focusKey: inside ? focusKeyOf(active) : null };
+  };
+
+  const restoreScroller = (scroller, saved, resolveFocus) => {
+    if ((Number(scroller.scrollTop) || 0) !== saved.top) scroller.scrollTop = saved.top;
+    if (!saved.focusKey) return;
+    const node = resolveFocus(saved.focusKey);
+    if (!node || typeof node.focus !== 'function') return;
+    try { node.focus({ preventScroll: true }); } catch { node.focus(); }
+  };
+
+  const buttonFocusKey = (node) => {
+    const phase = node?.dataset?.phase;
+    if (!phase) return null;
+    let row = node.parentElement ?? node.parent ?? null;
+    while (row && !row.dataset?.actionId) row = row.parentElement ?? row.parent ?? null;
+    return row?.dataset?.actionId ? `${row.dataset.actionId}:${phase}` : null;
+  };
+
   function buildRows() {
+    const saved = captureScroller(list, buttonFocusKey);
     list.textContent = '';
     rows = new Map();
     const actions = pipeline.list().sort(
@@ -171,15 +207,21 @@ export function mountActionsPanel(root, { pipeline, onEvent = null } = {}) {
       list.appendChild(row);
       rows.set(action.id, { row, chip, buttons });
     }
+    restoreScroller(list, saved, (key) => {
+      const [actionId, phase] = key.split(':');
+      return rows.get(actionId)?.buttons?.[phase] ?? null;
+    });
   }
 
   function renderAudit() {
+    const savedTop = Number(auditList.scrollTop) || 0;
     const entries = pipeline.audit();
     auditCount.textContent = String(entries.length);
     auditList.textContent = '';
     if (!entries.length) {
       const empty = el('li', 'ops-hud__ops-audit-empty', 'No executed actions.');
       auditList.appendChild(empty);
+      auditList.scrollTop = savedTop;
       return;
     }
     for (const entry of entries.slice().reverse()) {
@@ -188,6 +230,7 @@ export function mountActionsPanel(root, { pipeline, onEvent = null } = {}) {
       li.title = `${entry.title} · approved by ${entry.approvedBy ?? '—'}`;
       auditList.appendChild(li);
     }
+    if ((Number(auditList.scrollTop) || 0) !== savedTop) auditList.scrollTop = savedTop;
   }
 
   // Visible-slice readout + edge fades: the queue is 16 rows, so the panel
@@ -285,6 +328,8 @@ export function mountActionsPanel(root, { pipeline, onEvent = null } = {}) {
 
   return {
     refresh,
+    setCollapsed,
+    isCollapsed: () => collapsed,
     els: {
       panel, body, status, list, listWrap, listRange, listMore, auditList, counter, auditCount, collapse,
     },

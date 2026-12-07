@@ -51,30 +51,60 @@ export function mountOpsPanel(root, {
 
   const head = el('div', 'ops-panel__head');
   head.appendChild(el('span', 'ops-panel__title', 'OPS · WORK ORDERS'));
+  // Collapsed state must still answer "how much is in here?": the badge is
+  // the WO count, its tooltip carries the crew count, and TRAILS stays live.
+  const count = el('span', 'ops-panel__count', String(WO_META.count));
+  count.setAttribute('data-testid', 'ops-wo-count');
+  count.title = `${WO_META.count} work orders · ${CREWS.length} field crews`;
+  head.appendChild(count);
   const trailsBtn = el('button', 'ops-panel__trails', 'TRAILS ON');
   trailsBtn.type = 'button';
   trailsBtn.setAttribute('data-testid', 'ops-trails-toggle');
   head.appendChild(trailsBtn);
+  const toggle = el('button', 'ops-panel__toggle', '+');
+  toggle.type = 'button';
+  toggle.setAttribute('data-testid', 'ops-panel-toggle');
+  toggle.setAttribute('aria-expanded', 'false');
+  toggle.setAttribute('aria-label', 'Expand work orders panel');
+  head.appendChild(toggle);
   panel.appendChild(head);
+
+  const body = el('div', 'ops-panel__body');
+  panel.appendChild(body);
 
   const note = el('div', 'ops-panel__note', `FIXTURE · ${WO_META.count} deterministic WOs — not real maintenance records`);
   note.setAttribute('data-testid', 'ops-wo-note');
-  panel.appendChild(note);
+  body.appendChild(note);
 
   const list = el('div', 'ops-wo-list');
   list.setAttribute('data-testid', 'ops-wo-list');
-  panel.appendChild(list);
+  body.appendChild(list);
 
   const crewHead = el('div', 'ops-panel__head ops-panel__head--crew');
   crewHead.appendChild(el('span', 'ops-panel__title', 'FIELD CREWS'));
   crewHead.appendChild(el('span', 'ops-panel__note-inline', 'FIXTURE · MODELED'));
-  panel.appendChild(crewHead);
+  body.appendChild(crewHead);
 
   const crewList = el('div', 'ops-crew-list');
   crewList.setAttribute('data-testid', 'ops-crew-list');
-  panel.appendChild(crewList);
+  body.appendChild(crewList);
 
   root.appendChild(panel);
+
+  // Owner feedback: the overlay opened fully expanded over the scene. It now
+  // starts as a header only; everything inside __body is restored untouched.
+  let collapsed = true;
+  panel.dataset.collapsed = 'true';
+  function setCollapsed(next) {
+    collapsed = Boolean(next);
+    panel.dataset.collapsed = collapsed ? 'true' : 'false';
+    toggle.textContent = collapsed ? '+' : '–';
+    toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    toggle.setAttribute('aria-label', collapsed ? 'Expand work orders panel' : 'Collapse work orders panel');
+    return collapsed;
+  }
+  toggle.addEventListener('click', () => setCollapsed(!collapsed));
+  setCollapsed(true);
 
   let day = WO_META.windowDays;
   let selected = { asset: null, wo: null };
@@ -83,7 +113,27 @@ export function mountOpsPanel(root, {
   const rowEls = new Map();
   const crewEls = new Map();
 
+  // ---------- scroll stability ----------
+  // Rebuilding a list must never move the reader. Capture the scroller offset
+  // plus the focused row key before the DOM churn, then put both back after it.
+  function captureScroller(scroller, keyOf) {
+    const top = Number(scroller.scrollTop) || 0;
+    const active = globalThis.document?.activeElement ?? null;
+    const inside = !!(active && typeof scroller.contains === 'function' && scroller.contains(active));
+    return { top, focusKey: inside ? keyOf(active) : null };
+  }
+
+  function restoreScroller(scroller, saved, resolve) {
+    if ((Number(scroller.scrollTop) || 0) !== saved.top) scroller.scrollTop = saved.top;
+    if (!saved.focusKey) return;
+    const node = resolve(saved.focusKey);
+    if (node && typeof node.focus === 'function') {
+      try { node.focus({ preventScroll: true }); } catch { node.focus(); }
+    }
+  }
+
   function renderRows() {
+    const saved = captureScroller(list, (node) => node.dataset?.wo ?? null);
     list.textContent = '';
     rowEls.clear();
     for (const row of rows) {
@@ -113,35 +163,58 @@ export function mountOpsPanel(root, {
       list.appendChild(btn);
       rowEls.set(row.id, btn);
     }
+    restoreScroller(list, saved, (id) => rowEls.get(id));
+  }
+
+  // Crews tick every second, so their rows are updated IN PLACE: row nodes are
+  // created once and only their text/dataset changes. Rebuilding the list here
+  // reset crewList.scrollTop every second (the reported scroll jump).
+  function crewRow(crew) {
+    let ref = crewEls.get(crew.id);
+    if (ref) return ref;
+    const btn = el('button', 'ops-crew-row');
+    btn.type = 'button';
+    btn.dataset.testid = 'ops-crew-row';
+    btn.dataset.crew = crew.id;
+    const top = el('span', 'ops-crew-row__top');
+    const id = el('span', 'ops-crew-row__id', crew.label);
+    const status = el('span', 'ops-crew-row__status', '—');
+    top.appendChild(id);
+    top.appendChild(status);
+    btn.appendChild(top);
+    const meta = el('span', 'ops-crew-row__meta');
+    const age = el('span', 'ops-crew-row__age', 'PING —');
+    const headDeg = el('span', 'ops-crew-row__head', 'HDG 0°');
+    meta.appendChild(age);
+    meta.appendChild(headDeg);
+    btn.appendChild(meta);
+    ref = { btn, id, status, age, heading: headDeg, state: null };
+    btn.addEventListener('click', () => {
+      try { onCrew?.(ref.state, crew); } catch { /* selection is best-effort */ }
+    });
+    crewEls.set(crew.id, ref);
+    crewList.appendChild(btn);
+    return ref;
   }
 
   function renderCrews(states = null) {
     const listStates = states ?? getCrewStates?.() ?? [];
-    crewList.textContent = '';
-    crewEls.clear();
     for (const crew of CREWS) {
       const state = listStates.find((s) => s.id === crew.id) ?? {
         id: crew.id, label: crew.label, status: '—', headingDeg: 0,
         pingAgeMs: 0, stale: false, moving: false,
       };
-      const btn = el('button', 'ops-crew-row');
-      btn.type = 'button';
-      btn.dataset.testid = 'ops-crew-row';
-      btn.dataset.crew = crew.id;
-      btn.dataset.stale = state.stale ? 'true' : 'false';
-      const top = el('span', 'ops-crew-row__top');
-      top.appendChild(el('span', 'ops-crew-row__id', state.label ?? crew.label));
-      top.appendChild(el('span', 'ops-crew-row__status', String(state.status).toUpperCase()));
-      btn.appendChild(top);
-      const meta = el('span', 'ops-crew-row__meta');
-      meta.appendChild(el('span', 'ops-crew-row__age', `PING ${formatPingAge(state.pingAgeMs)}`));
-      meta.appendChild(el('span', 'ops-crew-row__head', `HDG ${Math.round(state.headingDeg) || 0}°`));
-      btn.appendChild(meta);
-      btn.addEventListener('click', () => {
-        try { onCrew?.(state, crew); } catch { /* selection is best-effort */ }
-      });
-      crewList.appendChild(btn);
-      crewEls.set(crew.id, btn);
+      const ref = crewRow(crew);
+      ref.state = state;
+      ref.btn.dataset.stale = state.stale ? 'true' : 'false';
+      const label = String(state.label ?? crew.label);
+      if (ref.id.textContent !== label) ref.id.textContent = label;
+      const status = String(state.status).toUpperCase();
+      if (ref.status.textContent !== status) ref.status.textContent = status;
+      const age = `PING ${formatPingAge(state.pingAgeMs)}`;
+      if (ref.age.textContent !== age) ref.age.textContent = age;
+      const heading = `HDG ${Math.round(state.headingDeg) || 0}°`;
+      if (ref.heading.textContent !== heading) ref.heading.textContent = heading;
     }
   }
 
@@ -204,7 +277,9 @@ export function mountOpsPanel(root, {
     setFeedState,
     setSelected,
     setCrewStates,
-    els: { panel, list, crewList, trailsBtn, note },
+    setCollapsed,
+    isCollapsed: () => collapsed,
+    els: { panel, head, body, list, crewList, trailsBtn, note, toggle, count },
     dispose() {
       clearInterval(timer);
       panel.remove();

@@ -217,7 +217,9 @@
   right: var(--ops-inset);
   top: 190px;
   width: 300px;
-  max-height: calc(100% - 300px);
+  /* Stops above the collapsed SIMULATION header at 1280x800 (sim top ~656):
+   * the expanded column may use the height, but must never sit under it. */
+  max-height: calc(100% - 336px);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -240,6 +242,42 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-spacing-sm);
+}
+
+/* Collapsed header: one compact row — title (flex), count badge, TRAILS,
+ * expand. Everything else lives in __body and is restored on expand. */
+.ops-panel[data-collapsed="true"] .ops-panel__body {
+  display: none;
+}
+
+.ops-panel__count {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border: 1px solid var(--ops-border);
+  color: var(--ops-pale);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+}
+
+.ops-panel__toggle {
+  flex: 0 0 auto;
+  min-width: 18px;
+  padding: 0;
+  background: none;
+  border: 1px solid var(--ops-border);
+  color: var(--ops-ink);
+  font: inherit;
+  font-size: 11px;
+  line-height: 14px;
+  cursor: pointer;
+}
+
+.ops-panel__toggle:hover,
+.ops-panel__toggle:focus-visible {
+  border-color: var(--ops-amber-watch);
+  color: var(--ops-pale);
+  outline: none;
 }
 
 .ops-panel__head--crew {
@@ -278,24 +316,58 @@
   color: var(--ops-pale);
 }
 
+.ops-panel__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
 .ops-wo-list,
 .ops-crew-list {
   display: flex;
   flex-direction: column;
   gap: 3px;
   overflow: auto;
+  /* Wheel over one list scrolls only that list: no chaining to the scene or
+   * the sibling scroller, and a stable gutter so the text never reflows. */
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--ops-border-strong) transparent;
 }
 
+.ops-wo-list::-webkit-scrollbar,
+.ops-crew-list::-webkit-scrollbar {
+  width: 5px;
+}
+
+.ops-wo-list::-webkit-scrollbar-track,
+.ops-crew-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ops-wo-list::-webkit-scrollbar-thumb,
+.ops-crew-list::-webkit-scrollbar-thumb {
+  background: var(--ops-border-strong);
+}
+
+.ops-wo-list::-webkit-scrollbar-thumb:hover,
+.ops-crew-list::-webkit-scrollbar-thumb:hover {
+  background: var(--ops-edge);
+}
+
 .ops-wo-list {
+  flex: 0 1 auto;
   max-height: 250px;
   min-height: 120px;
   padding-right: 2px;
 }
 
 .ops-crew-list {
+  flex: 0 1 auto;
   max-height: 150px;
+  min-height: 60px;
 }
 
 .ops-wo-row,

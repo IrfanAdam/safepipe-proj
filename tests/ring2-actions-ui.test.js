@@ -245,13 +245,17 @@ test('audit line + row summary are stable pure formats', () => {
   assert.equal(actionSummary({ woId: 'wo-1', assetKey: 'osm:tank:1', priority: 'high' }), 'wo-1 · osm:tank:1 · HIGH');
 });
 
-test('collapsing hides the body but keeps the panel docked', () => {
+test('approval panel starts collapsed and the toggle restores the body', () => {
   const { root, panel } = mount();
   const collapse = find(root, byTestId('ops-actions')).children[0].children[2];
+  assert.equal(collapse.attributes['aria-expanded'], 'false', 'default is minimised');
+  collapse.click();
   assert.equal(collapse.attributes['aria-expanded'], 'true');
+  assert.equal(find(root, byTestId('ops-actions')).classList.contains('ops-hud__ops--collapsed'), false);
   collapse.click();
   assert.equal(collapse.attributes['aria-expanded'], 'false');
   assert.equal(find(root, byTestId('ops-actions')).classList.contains('ops-hud__ops--collapsed'), true);
+  assert.equal(panel.isCollapsed(), true);
   panel.dispose();
 });
 

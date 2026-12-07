@@ -122,6 +122,8 @@
   overflow-wrap: anywhere;
   scrollbar-width: thin;
   scrollbar-color: var(--ops-border-strong) transparent;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
 }
 
 .ops-hud__ops-status--ok {
@@ -223,6 +225,7 @@
   box-sizing: border-box;
   scrollbar-width: thin;
   scrollbar-color: var(--ops-border-strong) transparent;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
 }
 
@@ -387,6 +390,7 @@
   gap: 2px;
   scrollbar-width: thin;
   scrollbar-color: var(--ops-border-strong) transparent;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
 }
 

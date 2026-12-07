@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T15:31:35.625Z",
+  "generated": "2026-12-07T15:45:57.083Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -21,6 +21,15 @@
     "2026-12-07_134600-changelog-ds-parity.md"
   ],
   "commits": [
+    {
+      "sha": "453fe82",
+      "full": "453fe8221951f4219da6e80c3aaf5d6fdd7b1602",
+      "date": "2026-12-07",
+      "time": "21:01",
+      "subject": "fix(map): restore wheel zoom through ops marker layer [plan:2026-10-13_233337-ops3d-twin-work.md#phase-05]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-05"
+    },
     {
       "sha": "735061c",
       "full": "735061ce982a05fdeea3d27e05f6102ce74631a6",
@@ -7700,9 +7709,14 @@
     }
   ],
   "wip": [
-    "package.json",
+    "ops3d-ring2.html",
     "public/version.json",
+    "src/ring2/ops/actions-panel.js",
+    "src/ring2/ops/actions.css",
+    "src/ring2/ops/ops-panel.js",
     "src/ring2/ops/ops.css",
-    "tests/deploy-stamp.test.js"
+    "tests/helpers/panel-fake-dom.mjs",
+    "tests/ring2-actions-ui.test.js",
+    "tests/ring2-ops-panels-min.test.js"
   ]
 }
