@@ -26,6 +26,9 @@ import { readOpsState, writeOpsState } from '../ring2/ops/state.js';
 import { opsSiteCamera } from './ops-camera.js';
 import { ensureRoadGraph, assetSupplyBounds } from '../ring2/ops/road-graph.js';
 import { Z_HANDOFF, OPS_MIN_ZOOM } from './scrolltrigger.js';
+// Re-exported (never re-declared): scrolltrigger.js owns the gate value, the
+// layer and its tests read it through this module.
+export { OPS_MIN_ZOOM };
 
 const el = (tag, className, text) => {
   const node = document.createElement(tag);
@@ -33,6 +36,15 @@ const el = (tag, className, text) => {
   if (text !== undefined) node.textContent = text;
   return node;
 };
+
+/**
+ * Owner gate: ops markers/crews are settled-site instrumentation. Below the
+ * site band the layer does no work at all — no DOM writes, no layout reads, no
+ * crew route walk — so a country→site scroll is silent until the site view
+ * settles at z≈13.17. `?ops=1` jumps straight to 13.17; the country journey
+ * never crosses this line. The gate constant is owned by scrolltrigger.js
+ * (imported above) — one source for every lane, never a local duplicate.
+ */
 
 /**
  * @param {object} opts
@@ -127,6 +139,7 @@ export function createMapOpsLayer({
   let roadGraphHandle = 0;
   let settleRepaint = false; // a gesture skipped a repaint: paint on settle
   let paused = false;        // ops top-zoom gate: hidden + no crew tick
+  let hostGateSet = false;   // the host (syncOpsLayerGate) owns `paused` once it calls setActive()
   function roadGraphAllowed() {
     if (disposed || paused) return false;
     if (siteCamera) return true; // ops site fit: the camera IS the site
@@ -170,6 +183,20 @@ export function createMapOpsLayer({
   map.on('moveend', onSettle);
   map.on('zoomend', onSettle);
   scheduleRoadGraph(); // no-op unless the layer mounts already at the site
+
+  /** True only while the layer is live. ONE gate, two drivers: once the host
+   * installs its decision through setActive() (syncOpsLayerGate, driven by the
+   * map's settled zoom) `paused` is the source; before that — a direct mount in
+   * a test or a standalone embed — the live map zoom answers. */
+  function opsActive() {
+    if (disposed) return false;
+    if (hostGateSet) return !paused;
+    try {
+      if (typeof map.getZoom !== 'function') return true; // camera unknown: stay live
+      const z = Number(map.getZoom());
+      return Number.isFinite(z) ? z >= OPS_MIN_ZOOM : true;
+    } catch { return true; }
+  }
 
   // ---- markers ------------------------------------------------------------
   for (const anchor of facilityAnchors) {
@@ -252,6 +279,8 @@ export function createMapOpsLayer({
   }
 
   // ---- projection / painting ---------------------------------------------
+  // Layout reads are event-driven (map resize / focus fit), never per frame:
+  // the rect is only needed to fit the site camera, not to project points.
   const rectCache = { width: 1, height: 1, left: 0, top: 0 };
 
   function readViewport() {
@@ -272,14 +301,39 @@ export function createMapOpsLayer({
     }
   }
 
+  // Paint cache: a node is rewritten only when its projection actually moved
+  // (or its visibility flipped). Panning still repaints; a still camera costs
+  // zero style writes instead of ~23 per frame.
+  const POS_EPSILON = 0.05;
+  const lastPlacement = new Map();
+
   function place(node, lat, lon) {
     const p = project(lat, lon);
+    const prev = lastPlacement.get(node);
+    if (prev && Math.abs(prev.x - p.x) <= POS_EPSILON &&
+        Math.abs(prev.y - p.y) <= POS_EPSILON && prev.visible === p.visible) {
+      return p;
+    }
     node.style.transform = `translate3d(${p.x.toFixed(2)}px, ${p.y.toFixed(2)}px, 0) translate(-50%, -50%)`;
-    node.style.opacity = p.visible ? '1' : '0';
-    node.style.pointerEvents = p.visible ? 'auto' : 'none';
+    if (!prev || prev.visible !== p.visible) {
+      node.style.opacity = p.visible ? '1' : '0';
+      node.style.pointerEvents = p.visible ? 'auto' : 'none';
+    }
+    lastPlacement.set(node, p);
+    return p;
   }
 
-  function refreshCrews(now = Date.now()) {
+  // Crew states drive an OSM route walk per crew, so they are sampled on a
+  // cadence (4 Hz) instead of every frame. Crew legs dwell 45 s — a 250 ms
+  // sample is sub-pixel at site zoom, and the per-frame loop only re-places
+  // the cached states.
+  const CREW_REFRESH_MS = 250;
+  let lastCrewRefreshAt = 0;
+
+  function refreshCrews(now = Date.now(), force = false) {
+    if (!opsActive()) return crewStates;
+    if (!force && now >= lastCrewRefreshAt && now - lastCrewRefreshAt < CREW_REFRESH_MS) return crewStates;
+    lastCrewRefreshAt = now;
     if (!supplyBounds) try { supplyBounds = assetSupplyBounds([...woAnchors.values()]); } catch {}
     const opts = roadGraph && supplyBounds ? { roadGraph, assetBounds: supplyBounds } : {};
     crewStates = CREWS.map((crew) => {
@@ -290,17 +344,38 @@ export function createMapOpsLayer({
     for (const stateRow of crewStates) {
       const node = crewEls.get(stateRow.id);
       if (!node) continue;
-      node.dataset.stale = stateRow.stale ? 'true' : 'false';
-      const geo = worldToGeo(stateRow.x, stateRow.z);
-      place(node, geo.lat, geo.lon);
-      node.title = `${stateRow.label} · FIXTURE/MODELED · ${stateRow.status} · at ${stateRow.stationId} · ping ${formatPingAge(stateRow.pingAgeMs)} · ${stateRow.headingDeg.toFixed(0)}°`;
+      const stale = stateRow.stale ? 'true' : 'false';
+      if (node.dataset.stale !== stale) node.dataset.stale = stale;
+      const title = `${stateRow.label} · FIXTURE/MODELED · ${stateRow.status} · at ${stateRow.stationId} · ping ${formatPingAge(stateRow.pingAgeMs)} · ${stateRow.headingDeg.toFixed(0)}°`;
+      if (node.title !== title) node.title = title;
     }
     return crewStates;
   }
 
+  /** Crew dots follow the camera every active frame; only their state is
+   * sampled on the cadence above. */
+  function placeCrews() {
+    for (const stateRow of crewStates) {
+      const node = crewEls.get(stateRow.id);
+      if (!node) continue;
+      const geo = worldToGeo(stateRow.x, stateRow.z);
+      place(node, geo.lat, geo.lon);
+    }
+  }
+
+  // WO status is day-fixed in this view, so it is computed once at mount.
+  const woStatus = new Map();
+  for (const [id, anchor] of woAnchors) woStatus.set(id, woStatusAtDay(anchor.wo, 30));
+  const UNSET = Symbol('unset');
+  let lastAssetSelected = UNSET;
+
   function update() {
-    if (disposed || paused) return false;
-    readViewport();
+    if (disposed) return false;
+    if (!opsActive()) {
+      if (!layer.hidden) { layer.hidden = true; lastPlacement.clear(); }
+      return false;
+    }
+    if (layer.hidden) { layer.hidden = false; lastPlacement.clear(); }
     for (const anchor of facilityAnchors) {
       const node = facilityEls.get(anchor.key);
       if (node) place(node, anchor.lat, anchor.lon);
@@ -309,20 +384,29 @@ export function createMapOpsLayer({
       const node = woEls.get(id);
       if (!node) continue;
       const isSelected = selected.wo === id;
-      node.dataset.status = woStatusAtDay(anchor.wo, 30);
-      node.dataset.selected = isSelected ? 'true' : 'false';
-      node.hidden = !isSelected;
-      if (!isSelected) {
-        node.style.pointerEvents = 'none';
-        continue;
+      const status = woStatus.get(id);
+      if (node.dataset.status !== status) node.dataset.status = status;
+      const sel = isSelected ? 'true' : 'false';
+      if (node.dataset.selected !== sel) node.dataset.selected = sel;
+      if (node.hidden !== !isSelected) {
+        node.hidden = !isSelected;
+        // A marker coming back from hidden must bypass the paint cache, or it
+        // would keep the pointer-events:none it was hidden with.
+        lastPlacement.delete(node);
+        node.style.pointerEvents = isSelected ? 'auto' : 'none';
       }
+      if (!isSelected) continue;
       // The selected diamond gets the real anchor every repaint; nothing else
       // is placed, so 16 scheduling records cannot read as 16 alerts.
       place(node, anchor.lat, anchor.lon);
     }
-    refreshCrews();
-    for (const [key, node] of facilityEls) {
-      node.dataset.selected = key === selected.asset ? 'true' : 'false';
+    refreshCrews(Date.now());
+    placeCrews();
+    if (lastAssetSelected !== selected.asset) {
+      for (const [key, node] of facilityEls) {
+        node.dataset.selected = key === selected.asset ? 'true' : 'false';
+      }
+      lastAssetSelected = selected.asset;
     }
     return true;
   }
@@ -417,18 +501,38 @@ export function createMapOpsLayer({
   openBtn.addEventListener('click', onOpenClick);
   readoutClose.addEventListener('click', onCloseClick);
 
+  // BATCHING (bb16b5c): MapLibre emits 'move' + 'zoom' on every gesture frame;
+  // coalesce them into ONE scheduled pass per frame instead of repainting
+  // twice. GESTURE RULE (a4a6a9c): while the wheel owns the camera no marker
+  // layout runs at all — one repaint lands on settle.
+  let framePending = false;
+  let frameHandle = 0;
+  function scheduleUpdate() {
+    if (framePending || disposed) return;
+    framePending = true;
+    const run = () => {
+      framePending = false;
+      frameHandle = 0;
+      try { update(); } catch { /* move repaint is best-effort */ }
+    };
+    if (typeof requestAnimationFrame === 'function') frameHandle = requestAnimationFrame(run);
+    else run();
+  }
+
   const onMove = () => {
-    // GESTURE RULE: no marker layout (projection + DOM writes + a viewport
-    // rect read) while the wheel owns the camera. One repaint lands on settle.
     try { if (typeof isGesturing === 'function' && isGesturing()) { settleRepaint = true; return; } } catch { /* predicate is best-effort */ }
-    try { update(); } catch { /* move repaint is best-effort */ }
+    scheduleUpdate();
+  };
+  const onResize = () => {
+    try { readViewport(); } catch { /* fit geometry is best-effort */ }
+    onMove();
   };
   map.on('move', onMove);
   map.on('zoom', onMove);
-  map.on('resize', onMove);
+  map.on('resize', onResize);
   const crewTick = () => {
     try {
-      if (paused) return;
+      if (!opsActive()) return;
       if (typeof isGesturing === 'function' && isGesturing()) { settleRepaint = true; return; }
       update();
     } catch { /* crew tick never breaks the map */ }
@@ -442,9 +546,11 @@ export function createMapOpsLayer({
    * stays mounted so selection/state survive a zoom-out/zoom-in. */
   function setActive(on) {
     if (disposed) return false;
+    hostGateSet = true;
     const next = !!on;
     if (next === !paused) return next;
     paused = !next;
+    try { lastPlacement.clear(); } catch { /* paint cache reset is best-effort */ }
     if (paused) {
       try { clearInterval(timer); } catch { /* timer teardown is best-effort */ }
       timer = 0;
@@ -472,6 +578,7 @@ export function createMapOpsLayer({
       visibleCrews: visible(crewEls),
       selected: { ...selected },
       readout: !readout.hidden,
+      active: opsActive(),
       siteCamera: siteCamera ? { ...siteCamera, center: { ...siteCamera.center } } : null,
       crewStates: crewStates.map((s) => ({
         id: s.id, x: +s.x.toFixed(1), z: +s.z.toFixed(1),
@@ -483,9 +590,12 @@ export function createMapOpsLayer({
   function dispose() {
     disposed = true;
     clearInterval(timer);
+    if (frameHandle && typeof cancelAnimationFrame === 'function') {
+      try { cancelAnimationFrame(frameHandle); } catch { /* frame already gone */ }
+    }
     map.off('move', onMove);
     map.off('zoom', onMove);
-    map.off('resize', onMove);
+    map.off('resize', onResize);
     map.off('moveend', onSettle);
     map.off('zoomend', onSettle);
     if (roadGraphHandle) {
@@ -508,9 +618,12 @@ export function createMapOpsLayer({
       return select(stateNext ?? { asset: null, wo: null });
     },
     crewStates: () => crewStates,
-    stats,
+    active: () => opsActive(),
+    isActive: () => opsActive(),
+    /** Ops top-zoom gate: hide the DOM + stop the crew tick, or resume.
+     * Driven by syncOpsLayerGate() from the map's settled zoom. */
     setActive,
-    isActive: () => !paused,
+    stats,
     dispose,
   };
 }

@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T19:07:31.730Z",
+  "generated": "2026-12-07T19:13:34.835Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -21,6 +21,15 @@
     "2026-12-07_134600-changelog-ds-parity.md"
   ],
   "commits": [
+    {
+      "sha": "cf414f0",
+      "full": "cf414f07cd9d8d4687355c168dea5cda45c2f2d5",
+      "date": "2026-12-08",
+      "time": "00:37",
+      "subject": "perf(ops): cache crew road routes per leg [plan:2026-10-13_233337-ops3d-twin-work.md#phase-05]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-05"
+    },
     {
       "sha": "bf9c0dc",
       "full": "bf9c0dcd32873fb7cfd9c8eaa8813b6b74194202",
@@ -7826,9 +7835,9 @@
     }
   ],
   "wip": [
-    "public/version.json",
-    "src/ring2/ops/crews.js",
-    "src/ring2/ops/road-graph.js",
-    "tests/ring2-route-cache.test.js"
+    "package.json",
+    "src/map/ops-markers.js",
+    "src/ring2/ops/twin-layer.js",
+    "tests/ops-markers-batch.test.js"
   ]
 }

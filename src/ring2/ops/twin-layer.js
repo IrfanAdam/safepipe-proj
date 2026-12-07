@@ -34,6 +34,14 @@ const el = (tag, className, text) => {
 };
 
 /**
+ * Owner gate: the twin's ops layer is settled-site instrumentation. While the
+ * parent map is outside the site band the layer does no projection, no crew
+ * route walk and no DOM writes — the prewarmed twin iframe stays silent during
+ * a country→site scroll and resumes when the site view settles.
+ */
+export const OPS_MIN_ZOOM = 12.8;
+
+/**
  * @param {object} opts
  * @param {HTMLElement} opts.container #ring2-dev (position: relative/fixed)
  * @param {THREE.Camera} opts.camera twin camera
@@ -43,6 +51,7 @@ const el = (tag, className, text) => {
  * @param {(record:object|null)=>void} [opts.onHover] hover preview
  * @param {(wo:object, record:object)=>void} [opts.onWorkOrder]
  * @param {(crew:object, record:object)=>void} [opts.onCrew]
+ * @param {()=>boolean} [opts.isActive] extra gate (e.g. overlay visible)
  */
 export function createTwinOpsLayer({
   container,
@@ -53,6 +62,7 @@ export function createTwinOpsLayer({
   onHover = null,
   onWorkOrder = null,
   onCrew = null,
+  isActive = null,
 } = {}) {
   if (!container || !camera) throw new Error('createTwinOpsLayer: container + camera required');
   if (!registry?.byKey) throw new Error('createTwinOpsLayer: registry required');
@@ -82,6 +92,8 @@ export function createTwinOpsLayer({
    * for an idle slot after the first frame instead of competing with it.
    * Crews hold their WO station until the graph lands (crewPositionAt's
    * no-graph path), so a slow fetch never draws a diagonal or an error. */
+  let explicitActive = null; // test/caller override; null = follow the parent map zoom
+  let opsSuspended = false;
   let roadGraphRequested = false;
   let roadGraphHandle = 0;
   function loadRoadGraphIdle() {
@@ -108,6 +120,54 @@ export function createTwinOpsLayer({
     try { requestAnimationFrame(() => setTimeout(idle, 0)); } catch { idle(); }
   }
   scheduleRoadGraphIdle();
+
+  /**
+   * Zoom of the map page that embeds this twin (same-origin). Returns:
+   *   undefined — no map parent (standalone twin / gallery embed): stay active
+   *   null      — map parent present but no zoom telemetry yet: hold inert
+   *   number    — live map zoom
+   */
+  function parentMapZoom() {
+    try {
+      const win = typeof window !== 'undefined' ? window : null;
+      if (!win || win === win.parent) return undefined;
+      const probe = win.parent.__mapProbe;
+      if (!probe || typeof probe !== 'object') return undefined;
+      const z = Number(probe.mapZoom ?? probe.view?.z ?? probe.scrub?.zoom);
+      return Number.isFinite(z) ? z : null;
+    } catch {
+      return undefined; // cross-origin parent: keep the layer active
+    }
+  }
+
+  /** True only in the settled site band (parent z >= OPS_MIN_ZOOM). */
+  function opsActive() {
+    if (disposed) return false;
+    if (explicitActive !== null) return explicitActive;
+    try { if (typeof isActive === 'function' && !isActive()) return false; } catch { /* gate is best-effort */ }
+    const z = parentMapZoom();
+    if (z === undefined) return true;
+    if (z === null) return false;
+    return z >= OPS_MIN_ZOOM;
+  }
+
+  /** Hide/show once per crossing; repeat frames below the band cost nothing. */
+  function gate() {
+    if (opsActive()) {
+      if (opsSuspended) {
+        opsSuspended = false;
+        layer.hidden = false;
+        lastPos.clear();
+      }
+      return true;
+    }
+    if (!opsSuspended) {
+      opsSuspended = true;
+      layer.hidden = true;
+      lastPos.clear();
+    }
+    return false;
+  }
 
   // ---- facility markers ---------------------------------------------------
   for (const anchor of facilities) {
@@ -208,6 +268,9 @@ export function createTwinOpsLayer({
   }
 
   const tmp = new THREE.Vector3();
+
+  // The layer rect changes only on layout (container resize / device rotate),
+  // so it is read at mount and on resize events — never inside the frame loop.
   const viewport = { width: 1, height: 1, left: 0, top: 0 };
 
   function readViewport() {
@@ -216,7 +279,19 @@ export function createTwinOpsLayer({
     viewport.height = Math.max(1, Math.round(rect.height));
     viewport.left = rect.left;
     viewport.top = rect.top;
+    return viewport;
   }
+
+  let resizeObserver = null;
+  const onViewportResize = () => { try { readViewport(); } catch { /* probe geometry is best-effort */ } };
+  try { readViewport(); } catch { /* 1x1 fallback until the first resize */ }
+  try {
+    if (typeof ResizeObserver === 'function') {
+      resizeObserver = new ResizeObserver(onViewportResize);
+      resizeObserver.observe(container);
+    }
+    if (typeof window !== 'undefined') window.addEventListener('resize', onViewportResize);
+  } catch { /* resize tracking is best-effort */ }
 
   /** Project a world point to CSS px inside the layer. */
   function project(x, y, z) {
@@ -235,15 +310,29 @@ export function createTwinOpsLayer({
         prev.visible === p.visible) {
       return p;
     }
+    const moved = !prev || Math.abs(prev.x - p.x) >= 0.005 || Math.abs(prev.y - p.y) >= 0.005;
+    if (moved) {
+      node.style.transform = `translate3d(${p.x.toFixed(2)}px, ${p.y.toFixed(2)}px, 0) translate(-50%, -50%)`;
+    }
+    if (!prev || prev.visible !== p.visible) {
+      node.style.opacity = p.visible ? '1' : '0';
+      node.style.pointerEvents = p.visible ? 'auto' : 'none';
+    }
     lastPos.set(key, p);
-    node.style.transform = `translate3d(${p.x.toFixed(2)}px, ${p.y.toFixed(2)}px, 0) translate(-50%, -50%)`;
-    node.style.opacity = p.visible ? '1' : '0';
-    node.style.pointerEvents = p.visible ? 'auto' : 'none';
     return p;
   }
 
   /** Recompute crew states (station, heading, ping age) for `now`. */
-  function refreshCrews(now = Date.now()) {
+  // Each refresh walks the OSM footpath/service graph per crew, so it is
+  // sampled on a cadence instead of every frame: legs dwell 45 s, and a
+  // 250 ms sample moves a dot sub-pixel at site zoom.
+  const CREW_REFRESH_MS = 250;
+  let lastCrewRefreshAt = 0;
+
+  function refreshCrews(now = Date.now(), force = false) {
+    if (!opsActive()) return crewStates;
+    if (!force && now >= lastCrewRefreshAt && now - lastCrewRefreshAt < CREW_REFRESH_MS) return crewStates;
+    lastCrewRefreshAt = now;
     if (!supplyBounds) {
       try { supplyBounds = assetSupplyBounds([...woAnchorCache().values()]); } catch { /* still warming */ }
     }
@@ -253,22 +342,60 @@ export function createTwinOpsLayer({
     for (const state of crewStates) {
       const node = crewEls.get(state.id);
       if (!node) continue;
-      node.btn.dataset.stale = state.stale ? 'true' : 'false';
-      node.btn.dataset.moving = state.moving ? 'true' : 'false';
-      node.btn.dataset.testid = 'ops-crew-marker';
-      node.arrow.style.transform = `rotate(${state.headingDeg.toFixed(1)}deg)`;
-      node.age.textContent = formatPingAge(state.pingAgeMs);
-      node.btn.title = `${state.label} · FIXTURE/MODELED · ${state.status} · at ${state.stationId ?? '—'} · ping ${formatPingAge(state.pingAgeMs)} · ${state.headingDeg.toFixed(0)}°`;
+      const stale = state.stale ? 'true' : 'false';
+      if (node.btn.dataset.stale !== stale) node.btn.dataset.stale = stale;
+      const moving = state.moving ? 'true' : 'false';
+      if (node.btn.dataset.moving !== moving) node.btn.dataset.moving = moving;
+      const rot = `rotate(${state.headingDeg.toFixed(1)}deg)`;
+      if (node.arrow.style.transform !== rot) node.arrow.style.transform = rot;
+      const age = formatPingAge(state.pingAgeMs);
+      if (node.age.textContent !== age) node.age.textContent = age;
+      const title = `${state.label} · FIXTURE/MODELED · ${state.status} · at ${state.stationId ?? '—'} · ping ${formatPingAge(state.pingAgeMs)} · ${state.headingDeg.toFixed(0)}°`;
+      if (node.btn.title !== title) node.btn.title = title;
     }
     return crewStates;
+  }
+
+  // Facility anchors never move and the terrain sample is static, so both the
+  // ground height and the placement are resolved once at mount.
+  const facilityY = new Map();
+  function facilityHeight(anchor) {
+    let y = facilityY.get(anchor.key);
+    if (y === undefined) {
+      try { y = yAt(anchor.x, anchor.z) + 3; } catch { y = 3; }
+      facilityY.set(anchor.key, y);
+    }
+    return y;
   }
 
   function updateFacilities() {
     for (const anchor of facilities) {
       const node = facilityEls.get(anchor.key);
       if (!node) continue;
-      place(node, anchor.x, yAt(anchor.x, anchor.z) + 3, anchor.z, `f:${anchor.key}`);
+      place(node, anchor.x, facilityHeight(anchor), anchor.z, `f:${anchor.key}`);
     }
+  }
+
+  // WO status depends only on (fixture, day), so it is cached per day and the
+  // dataset is written only when the value actually changes.
+  const woStatusCache = new Map(); // id -> { day, status }
+  function statusFor(id, woFixture) {
+    const cached = woStatusCache.get(id);
+    if (cached && cached.day === day) return cached.status;
+    const status = woStatusAtDay(woFixture, day);
+    woStatusCache.set(id, { day, status });
+    return status;
+  }
+
+  // WO stations are fixed anchors; their lifted height is resolved once.
+  const woHeights = new Map();
+  function woHeight(anchor) {
+    let y = woHeights.get(anchor.id);
+    if (y === undefined) {
+      try { y = yAt(anchor.x, anchor.z) + 6.5; } catch { y = 6.5; }
+      woHeights.set(anchor.id, y);
+    }
+    return y;
   }
 
   function updateWorkOrders() {
@@ -276,23 +403,29 @@ export function createTwinOpsLayer({
     for (const [id, node] of woMarkerEls) {
       const anchor = anchors.get(id);
       if (!anchor) continue;
-      const status = woStatusAtDay(anchor.wo, day);
+      const status = statusFor(id, anchor.wo);
       const isSelected = selectedWo === id;
-      node.dataset.status = status;
-      node.dataset.selected = isSelected ? 'true' : 'false';
+      if (node.dataset.status !== status) node.dataset.status = status;
+      const sel = isSelected ? 'true' : 'false';
+      if (node.dataset.selected !== sel) node.dataset.selected = sel;
       if (!isSelected) {
         // Not a hotspot: no diamond, no hit area. The element stays mounted so
         // selection/list state keeps resolving the fixture.
-        node.hidden = true;
-        node.style.pointerEvents = 'none';
+        if (node.hidden !== true) {
+          node.hidden = true;
+          node.style.pointerEvents = 'none';
+          lastPos.delete(`w:${id}`);
+        }
         continue;
       }
       // A marker coming back from hidden must bypass place()'s position cache,
       // or it would keep the pointer-events:none it was hidden with.
-      if (node.hidden) lastPos.delete(`w:${id}`);
-      node.hidden = false;
-      place(node, anchor.x, yAt(anchor.x, anchor.z) + 6.5, anchor.z, `w:${id}`);
-      node.style.pointerEvents = node.style.opacity === '0' ? 'none' : 'auto';
+      if (node.hidden) {
+        node.hidden = false;
+        lastPos.delete(`w:${id}`);
+        node.style.pointerEvents = 'auto';
+      }
+      place(node, anchor.x, woHeight(anchor), anchor.z, `w:${id}`);
     }
   }
 
@@ -308,6 +441,17 @@ export function createTwinOpsLayer({
     return woAnchorCacheValue;
   }
 
+  // Crew ground height is re-sampled only when the dot actually moves.
+  const crewGround = new Map();
+  function crewHeight(state) {
+    const prev = crewGround.get(state.id);
+    if (prev && Math.abs(prev.x - state.x) < 0.25 && Math.abs(prev.z - state.z) < 0.25) return prev.y;
+    let y;
+    try { y = yAt(state.x, state.z) + 2.2; } catch { y = 2.2; }
+    crewGround.set(state.id, { x: state.x, z: state.z, y });
+    return y;
+  }
+
   function updateCrewMarkers() {
     for (const state of crewStates) {
       const node = crewEls.get(state.id);
@@ -316,13 +460,15 @@ export function createTwinOpsLayer({
       // registry entry is {btn, arrow, age} and passing it threw
       // "Cannot set properties of undefined (setting 'transform')", which
       // killed the whole frame and left every crew marker at transform:null.
-      place(node.btn, state.x, yAt(state.x, state.z) + 2.2, state.z, `c:${state.id}`);
+      place(node.btn, state.x, crewHeight(state), state.z, `c:${state.id}`);
     }
   }
 
   function update() {
     if (disposed) return false;
-    readViewport();
+    // Owner gate: below the site band the twin's ops layer is inert — no
+    // projections, no crew route walk, no DOM writes.
+    if (!gate()) return false;
     updateFacilities();
     updateWorkOrders();
     refreshCrews(Date.now());
@@ -334,13 +480,16 @@ export function createTwinOpsLayer({
     selectedAsset = assetKey ?? null;
     selectedWo = woId ?? null;
     for (const [key, node] of facilityEls) {
-      node.dataset.selected = key === selectedAsset ? 'true' : 'false';
+      const sel = key === selectedAsset ? 'true' : 'false';
+      if (node.dataset.selected !== sel) node.dataset.selected = sel;
     }
     for (const [id, node] of woMarkerEls) {
-      node.dataset.selected = id === selectedWo ? 'true' : 'false';
+      const sel = id === selectedWo ? 'true' : 'false';
+      if (node.dataset.selected !== sel) node.dataset.selected = sel;
     }
     for (const [id, node] of crewEls) {
-      node.btn.dataset.selected = selectedWo && crewRouteHas(id, selectedWo) ? 'true' : 'false';
+      const sel = selectedWo && crewRouteHas(id, selectedWo) ? 'true' : 'false';
+      if (node.btn.dataset.selected !== sel) node.btn.dataset.selected = sel;
     }
     // Show/hide the single selected WO immediately; every other diamond stays
     // unpainted. A deselect hides the previously shown marker too.
@@ -413,6 +562,8 @@ export function createTwinOpsLayer({
       try { clearTimeout(roadGraphHandle); } catch { /* not a timer */ }
       roadGraphHandle = 0;
     }
+    try { if (resizeObserver) resizeObserver.disconnect(); } catch { /* already gone */ }
+    try { if (typeof window !== 'undefined') window.removeEventListener('resize', onViewportResize); } catch { /* no window */ }
     layer.remove();
   }
 
@@ -427,6 +578,14 @@ export function createTwinOpsLayer({
     screenPositions,
     stats,
     crewStates: () => crewStates,
+    active: () => opsActive(),
+    isActive: () => opsActive(),
+    /** Force the site gate (true/false) or hand control back to the parent map (null). */
+    setActive(next) {
+      explicitActive = next === null || next === undefined ? null : !!next;
+      update();
+      return opsActive();
+    },
     facilities,
     dispose,
   };
