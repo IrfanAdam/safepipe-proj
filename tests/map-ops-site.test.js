@@ -24,6 +24,7 @@ import {
   OPS_SITE_MAX_ZOOM,
   resolveOpsSiteMode,
   opsSiteCamera,
+  opsSiteCloseCamera,
 } from '../src/map/ops-camera.js';
 
 const srcOf = (rel) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), rel), 'utf8');
@@ -129,4 +130,74 @@ test('main only suspends the handoff when the ops camera is explicit', () => {
   assert.ok(layer.includes('opsSiteCamera({'), 'the fit comes from the pure helper');
   assert.ok(layer.includes("map.jumpTo({\n        center: [siteCamera.center.lon, siteCamera.center.lat],"),
     'the jump uses the fitted site center');
+});
+
+// ---- twin close: the ops site camera is the close target -------------------
+// Closing a twin in `?ops=1` used to run the journey reverse, receding the
+// z13.17 site view to the country close band (z6.85) while the selection and
+// readout stayed. The close must re-apply the site frame instead.
+
+const SITE_FIT = opsSiteCamera({ points: SITE_POINTS, width: 1440, height: 900 });
+
+test('ops close camera is null outside ops mode (normal close untouched)', () => {
+  assert.equal(opsSiteCloseCamera({ opsMode: false, site: SITE_FIT, pose: { zoom: 11, pitch: 30 } }), null,
+    'the journey close chain must never see an ops target');
+  assert.equal(opsSiteCloseCamera(), null, 'no mode -> no override');
+});
+
+test('ops close re-applies the fitted site camera, not the country band', () => {
+  const pose = { center: { lng: SITE_FIT.center.lon, lat: SITE_FIT.center.lat }, zoom: SITE_FIT.zoom, pitch: 0, bearing: 0 };
+  const cam = opsSiteCloseCamera({ opsMode: true, site: SITE_FIT, pose });
+  assert.ok(cam, 'ops mode always resolves a close frame');
+  assert.deepEqual(cam.center, { lat: OPS_SITE.lat, lon: OPS_SITE.lon },
+    'the site anchor is the contract center');
+  assert.equal(cam.zoom, SITE_FIT.zoom, 'the close keeps the site zoom (13.17 at 1440x900)');
+  assert.ok(cam.zoom > 13 && cam.zoom < 13.4, `close zoom ${cam.zoom} is a site frame, not the z6.85 country band`);
+  assert.equal(cam.pitch, 0);
+  assert.equal(cam.bearing, 0);
+});
+
+test('ops close carries the pre-open pose and falls back safely', () => {
+  const tilted = opsSiteCloseCamera({
+    opsMode: true,
+    site: SITE_FIT,
+    pose: { center: { lng: SITE_FIT.center.lon, lat: SITE_FIT.center.lat }, zoom: SITE_FIT.zoom, pitch: 42.5, bearing: -18 },
+  });
+  assert.equal(tilted.pitch, 42.5, 'an inspection tilt survives the round trip');
+  assert.equal(tilted.bearing, -18);
+  // No layer fit yet (registry still booting): the pre-open frame is the site.
+  const poseOnly = opsSiteCloseCamera({
+    opsMode: true,
+    site: null,
+    pose: { center: { lng: 49.48127, lat: 40.201262 }, zoom: 13.17, pitch: 5, bearing: 3 },
+  });
+  assert.deepEqual(poseOnly.center, { lat: OPS_SITE.lat, lon: OPS_SITE.lon });
+  assert.equal(poseOnly.zoom, 13.17);
+  // Degenerate: no site, no pose -> the anchor at the map ceiling, still legal.
+  const bare = opsSiteCloseCamera({ opsMode: true });
+  assert.deepEqual(bare.center, { lat: OPS_SITE.lat, lon: OPS_SITE.lon });
+  assert.equal(bare.zoom, OPS_SITE_MAX_ZOOM);
+  assert.equal(bare.pitch, 0);
+  // Zoom is clamped to the ops range, never the country floor.
+  const wild = opsSiteCloseCamera({ opsMode: true, site: { center: SITE_FIT.center, zoom: 3 } });
+  assert.equal(wild.zoom, OPS_SITE_MIN_ZOOM);
+  const deep = opsSiteCloseCamera({ opsMode: true, site: { center: SITE_FIT.center, zoom: 18 } });
+  assert.equal(deep.zoom, OPS_SITE_MAX_ZOOM);
+});
+
+test('close chain restores the ops site camera and preserves selection', () => {
+  const main = srcOf('../src/map/main.js');
+  assert.ok(main.includes('opsSiteCloseCamera({'), 'the close target comes from the pure helper');
+  assert.ok(main.includes('let opsSitePose = null;'), 'the pre-open ops frame is remembered');
+  assert.ok(main.includes('opsSitePose = liveCamFrame();'), 'the pose is captured on the ops open');
+  assert.ok(main.includes('!gestureReverse && !opsCloseTarget'), 'the journey auto-reverse never arms in ops mode');
+  assert.ok(main.includes('if (!opsCloseTarget) {\n      autoReverseLandingTarget'), 'the country recede is skipped for an ops close');
+  assert.ok(main.includes('restoreOpsSiteCamera(opsCloseTarget'), 'the close re-applies the site frame');
+  assert.ok(/function restoreOpsSiteCamera\(target, reason = 'close'\)/.test(main),
+    'one restore owns the ops close camera');
+  assert.ok(main.includes("window.__mapProbe.recede = 'home';"), 'the close lands, not recedes');
+  assert.ok(main.includes('mapOpsLayer?.setSelected?.(opsSelection);'),
+    'the twin-side selection is re-applied to the marker layer on close');
+  assert.ok(main.includes('opsSelection = readOpsState(undefined);'),
+    'the map re-reads the shared selection instead of clearing it');
 });

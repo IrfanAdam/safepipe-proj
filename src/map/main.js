@@ -89,7 +89,7 @@ import {
   parseTwinPaintedMessage,
 } from './twinlink.js';
 import { createMapOpsLayer } from './ops-markers.js';
-import { resolveOpsSiteMode } from './ops-camera.js';
+import { resolveOpsSiteMode, opsSiteCloseCamera } from './ops-camera.js';
 import { loadRegistry } from '../ring2/assets/registry.js';
 import { readOpsState, writeOpsState } from '../ring2/ops/state.js';
 
@@ -171,6 +171,12 @@ let selectedId = findSector(sectors, parseSectorParam(location.search))?.id
  * selection even when the twin was the last surface to touch it. */
 let opsSelection = readOpsState();
 let mapOpsLayer = null;
+/* Phase 05 close: the ops site frame the twin trip started from. The normal
+ * close chain reverses the JOURNEY (auto reverse to the country close band),
+ * which in `?ops=1` receded a z13.17 site view to a z6.85 country frame while
+ * the selection stayed. Captured on every ops open so the close can re-apply
+ * the site camera instead (see restoreOpsSiteCamera). */
+let opsSitePose = null;
 let twinOpen = false;
 let deckOverlay = null;
 let deckFeats = [];
@@ -282,6 +288,7 @@ window.__mapProbe = {
   readCam: liveCamFrame,
   ops: { ready: false },
   opsSite: { mode: opsSiteMode, active: false, center: null, zoom: null },
+  opsClose: null,
   getMap: () => mapRef,
 };
 
@@ -5673,6 +5680,73 @@ function restoreDiveCam(reason = 'unwind') {
   return out;
 }
 
+/** OPS SITE CLOSE (Phase 05): re-apply the fitted Sangachal site frame after a
+ * twin trip. The ops view is an inspection camera, not a journey dive — its
+ * close must land back on the site, never on the journey's country close band.
+ * Clears every hold the teardown may have armed (recede landing / auto-reverse
+ * wheel drive / ceilings) so nothing keeps walking the camera out after the
+ * site frame lands, then re-derives imagery + chrome from the restored zoom.
+ * Never throws. */
+function restoreOpsSiteCamera(target, reason = 'close') {
+  if (!target || !mapRef) return false;
+  // The close chain may have armed the gesture-owned recede before this runs:
+  // drop it, or its zoom-step landing keeps walking the map to the country
+  // floor after the site frame lands.
+  receding = false;
+  recedeDone = false;
+  recedeLandHome = null;
+  stallCeilingOn = false;
+  lastCeilingPin = null;
+  stallT0 = 0;
+  try { stopAutoReverseWheelDrive(); } catch { /* wheel drive teardown is best-effort */ }
+  try { releaseStagedZoomLock(); } catch { /* unlock is best-effort */ }
+  try { restoreMaxZoom(); } catch { /* unclamp is best-effort */ }
+  let jumpErr = null;
+  try {
+    mapRef.jumpTo({
+      center: [target.center.lon, target.center.lat],
+      zoom: target.zoom,
+      pitch: target.pitch,
+      bearing: target.bearing,
+    });
+  } catch (err) {
+    jumpErr = err && err.message;
+    errors.push('OPS-CLOSE-CAM: ' + jumpErr);
+  }
+  // Imagery + chrome follow the restored site zoom (the twin close forces the
+  // sat layer on; the site view's own opacity law owns the site frame).
+  try { setSatScrubbed(satOpacityForZoom(target.zoom)); } catch { /* sat is best-effort */ }
+  try { showVignette(false); } catch { /* cosmetic */ }
+  try { isoScrubOwned = false; isoRestoreDue = false; } catch { /* flags are best-effort */ }
+  try { resetScrubJourney(); } catch { /* reset never breaks the close */ }
+  const landed = liveCamFrame();
+  try {
+    window.__mapProbe.recede = 'home';
+    window.__mapProbe.mapZoom = landed && Number.isFinite(landed.zoom) ? +landed.zoom.toFixed(2) : null;
+    window.__mapProbe.opsClose = {
+      reason,
+      target: { ...target, center: { ...target.center } },
+      landed: landed
+        ? {
+          zoom: landed.zoom == null ? null : +landed.zoom.toFixed(3),
+          pitch: landed.pitch == null ? null : +landed.pitch.toFixed(2),
+          bearing: landed.bearing == null ? null : +landed.bearing.toFixed(2),
+          center: landed.center,
+        }
+        : null,
+      jumpErr,
+    };
+    window.__mapProbe.opsSite = {
+      mode: true,
+      active: true,
+      center: { ...target.center },
+      zoom: target.zoom,
+    };
+  } catch { /* probe cosmetic */ }
+  opsSitePose = null;
+  return true;
+}
+
 /** Hide + blank the twin layers without the close theatre (used when the
  * overlay is mounted but no twin is open, e.g. a fork-resolved hold). */
 function quiesceTwinLayers() {
@@ -6625,6 +6699,12 @@ function revealTwin(instant = false) {
 function openTwin(id, opts = {}) {
   const s = sectors.find((x) => x.id === id);
   if (!s) return false;
+  // Phase 05: remember the ops site frame (center/zoom/pitch/bearing) before
+  // the trip. The ops close restores THIS frame (site fit + pose) instead of
+  // running the journey's country reverse, which would recede the site view.
+  if (opsSiteMode) {
+    try { opsSitePose = liveCamFrame(); } catch { opsSitePose = null; }
+  }
   selectSector(id);
   // Task-37: direct opens disarm an armed gesture recede, like the staged path.
   receding = false;
@@ -6965,10 +7045,22 @@ function doCloseTwin(opts = {}) {
   // retraces, but it has no fingers to finish the journey. Resolve that here
   // so the staged teardown below knows to keep the mounted frame for the
   // retrace. Reduced motion leaves autoReverse false and uses the instant cut.
+  // OPS SITE CLOSE (Phase 05): `?ops=1` never dove the journey — its site
+  // frame sits past Z_HANDOFF as an inspection camera — so the reverse target
+  // is the SITE camera, not the country close band. Resolved before the intent
+  // decision so no auto/gesture reverse arms for an ops trip; the normal chain
+  // is untouched because the helper returns null outside ops mode.
+  const opsCloseTarget = opsSiteCloseCamera({
+    opsMode: opsSiteMode,
+    site: (() => {
+      try { return mapOpsLayer?.siteCamera?.() ?? null; } catch { return null; }
+    })(),
+    pose: opsSitePose,
+  });
   const gestureReverse = !!(opts && opts.gestureReverse);
   let autoReverse = false;
   let autoTarget = null;
-  if (opts && opts.autoReverse && !gestureReverse) {
+  if (opts && opts.autoReverse && !gestureReverse && !opsCloseTarget) {
     try {
       let reduced = false;
       try { reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { reduced = false; }
@@ -7042,6 +7134,12 @@ function doCloseTwin(opts = {}) {
     try {
       finishHide();
     } catch { /* hide is best-effort */ }
+  } else if (opsCloseTarget) {
+    // An ops trip has nothing to retrace: hide on the instant cut even when
+    // the twin itself posted the recede (gesture leg), then land the site.
+    try {
+      finishHide();
+    } catch { /* hide is best-effort */ }
   }
   // Vignette stays through the cut (forward-symmetric); the recede below
   // lifts it while sat->flat + zoom-out run.
@@ -7059,10 +7157,12 @@ function doCloseTwin(opts = {}) {
     if (!autoReverse && !driverOwns) showVignette(false);
   } catch { /* cosmetic */ }
   try {
-    autoReverseLandingTarget = autoReverse && autoTarget && Number.isFinite(+autoTarget.zoom)
-      ? +autoTarget.zoom
-      : NaN;
-    recedeToHome();
+    if (!opsCloseTarget) {
+      autoReverseLandingTarget = autoReverse && autoTarget && Number.isFinite(+autoTarget.zoom)
+        ? +autoTarget.zoom
+        : NaN;
+      recedeToHome();
+    }
   } catch { /* recede is best-effort */ }
   try {
     document.body.classList.remove('twin-open');
@@ -7092,7 +7192,12 @@ function doCloseTwin(opts = {}) {
   // to wherever the dive began. Esc/X/back (closeSource set, or a close we
   // asked for) keep the restore exactly as before.
   if (!unwindActive) {
-    if (gestureReverse) {
+    if (opsCloseTarget) {
+      // OPS SITE CLOSE: re-apply the fitted site frame (and disarm any recede/
+      // ceiling the teardown may have armed). Selection is already re-read at
+      // the top of this chain, so the marker/readout survive the trip.
+      try { restoreOpsSiteCamera(opsCloseTarget, closeSource || 'close'); } catch { /* restore never breaks teardown */ }
+    } else if (gestureReverse) {
       try { holdHandoffPoseForReverse(); } catch { /* retrace hand-off never breaks teardown */ }
       try { retraced = beginRetraceDissolve(); } catch { retraced = false; }
       if (!retraced) {

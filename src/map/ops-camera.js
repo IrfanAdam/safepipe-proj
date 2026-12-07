@@ -113,3 +113,42 @@ export function opsSiteCamera({
     padding: pad,
   };
 }
+
+/**
+ * The camera a twin close must restore in ops site mode.
+ *
+ * Closing the twin in ops mode used to run the journey's reverse: the close
+ * chain auto-reversed to `autoReverseTargetFrame()` — the country close band
+ * (Z_CENTER) — so the site frame collapsed from z13.17 to z6.85 while the
+ * selection/readout stayed. In ops mode there IS no journey to retrace: the
+ * map never dove, so the honest close target is the fitted site camera the
+ * trip started from. Center + zoom come from the layer's fit (the site
+ * contract, never the point centroid); pitch/bearing are the pre-open pose so
+ * an inspection tilt survives the round trip.
+ *
+ * Returns null when the caller is NOT in ops mode — the normal close chain
+ * (gesture reverse / auto reverse / dive-frame restore) must stay exactly as
+ * shipped.
+ *
+ * @param {object} [opts]
+ * @param {boolean} [opts.opsMode] `?ops=1` site view active
+ * @param {{center?:{lat:number,lon:number},zoom:number}} [opts.site] fitted site camera
+ * @param {{pitch?:number,bearing?:number,center?:{lat:number,lng:number},zoom?:number}} [opts.pose] pre-open frame
+ * @returns {{center:{lat:number,lon:number},zoom:number,pitch:number,bearing:number}|null}
+ */
+export function opsSiteCloseCamera({ opsMode = false, site = null, pose = null } = {}) {
+  if (!opsMode) return null;
+  const siteCenter = site && site.center;
+  const poseCenter = pose && (pose.center || null);
+  const center = siteCenter && Number.isFinite(+siteCenter.lat) && Number.isFinite(+siteCenter.lon)
+    ? { lat: +siteCenter.lat, lon: +siteCenter.lon }
+    : poseCenter && Number.isFinite(+poseCenter.lat) && Number.isFinite(+poseCenter.lng)
+      ? { lat: +poseCenter.lat, lon: +poseCenter.lng }
+      : { lat: OPS_SITE.lat, lon: OPS_SITE.lon };
+  let zoom = +((site && site.zoom) ?? (pose && pose.zoom));
+  if (!Number.isFinite(zoom) || zoom <= 0) zoom = OPS_SITE_MAX_ZOOM;
+  zoom = Math.max(OPS_SITE_MIN_ZOOM, Math.min(OPS_SITE_MAX_ZOOM, zoom));
+  const pitch = Number.isFinite(+(pose && pose.pitch)) ? +(pose && pose.pitch) : 0;
+  const bearing = Number.isFinite(+(pose && pose.bearing)) ? +(pose && pose.bearing) : 0;
+  return { center, zoom: +zoom.toFixed(2), pitch, bearing };
+}
