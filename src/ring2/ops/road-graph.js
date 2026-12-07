@@ -14,8 +14,58 @@ export const SERVICE_LAYERS = Object.freeze(['tracks', 'roads']);
 let _graph = null;
 let _fetched = null;
 
+// Bounded per-leg route cache. A crew leg is stationary geometry between two
+// fixed WO stations on a fixed graph, so the Dijkstra polyline + segment
+// lengths are computed once and only the cheap length interpolation repeats
+// per frame. Keys carry the graph version + snapped endpoint coordinates, so a
+// rebuilt graph can never serve a stale path. Oldest entries are evicted once
+// the cache reaches ROUTE_CACHE_LIMIT.
+export const ROUTE_CACHE_LIMIT = 64;
+let _graphSeq = 0;
+let _dijkstraRuns = 0;
+// Frame counters for callers that report memo health (crews' _routeCacheStats):
+// every cachedRoadRoute call is one hit or one miss, independent of whether a
+// route was routable (an unroutable leg is a memoised miss, not a Dijkstra).
+let _cacheHits = 0;
+let _cacheMisses = 0;
+const _graphIds = new WeakMap();
+const _routeCache = new Map();
+
+function graphVersion(graph) {
+  if (!graph) return 0;
+  if (Number.isFinite(graph.version)) return graph.version;
+  let id = _graphIds.get(graph);
+  if (id === undefined) {
+    id = ++_graphSeq;
+    _graphIds.set(graph, id);
+  }
+  return id;
+}
+
+export function clearRouteCache() {
+  _routeCache.clear();
+}
+
+export function routeCacheStats() {
+  return { dijkstraRuns: _dijkstraRuns, cacheSize: _routeCache.size, limit: ROUTE_CACHE_LIMIT };
+}
+
+/** Hit/miss counters for one call of cachedRoadRoute (kept separate from
+ * routeCacheStats so that shape stays exactly {dijkstraRuns, cacheSize, limit}). */
+export function routeCacheHitStats() {
+  return { hits: _cacheHits, misses: _cacheMisses, calls: _cacheHits + _cacheMisses };
+}
+
+export function resetRouteCacheStats() {
+  _routeCache.clear();
+  _dijkstraRuns = 0;
+  _cacheHits = 0;
+  _cacheMisses = 0;
+}
+
 // Build adjacency from routable OSM polylines (world x,z pairs).
 export function buildRoadGraph(vectors) {
+  clearRouteCache(); // a rebuilt graph invalidates every cached leg
   const nodes = []; // {x,z}
   const index = new Map(); // "x.z" -> idx
   const adj = []; // idx -> [{to,w}]
@@ -41,7 +91,7 @@ export function buildRoadGraph(vectors) {
       }
     }
   }
-  return { nodes, adj, index, key };
+  return { nodes, adj, index, key, version: ++_graphSeq };
 }
 
 export async function ensureRoadGraph(url = VECTORS_URL) {
@@ -63,13 +113,9 @@ export function nearestNode(graph, x, z) {
   return best;
 }
 
-// Dijkstra between two world points snapped to nearest road nodes.
-export function routeOnRoads(graph, from, to) {
-  if (!graph?.nodes?.length) return [from, to];
-  const s = nearestNode(graph, from.x, from.z);
-  const t = nearestNode(graph, to.x, to.z);
-  if (s < 0 || t < 0) return [from, to];
-  if (s === t) return [from, to];
+// Dijkstra between two snapped graph indices. Returns graph nodes or null.
+function dijkstraPath(graph, s, t) {
+  _dijkstraRuns++;
   const n = graph.nodes.length;
   const dist = new Float64Array(n).fill(Infinity);
   const prev = new Int32Array(n).fill(-1);
@@ -85,13 +131,74 @@ export function routeOnRoads(graph, from, to) {
       prev[e.to] = u;
     }
   }
-  if (!Number.isFinite(dist[t])) return [from, to];
+  if (!Number.isFinite(dist[t])) return null;
   const path = [];
   for (let cur = t; cur !== -1; cur = prev[cur]) path.push(graph.nodes[cur]);
   path.reverse();
+  return path;
+}
+
+// Dijkstra between two world points snapped to nearest road nodes.
+export function routeOnRoads(graph, from, to) {
+  if (!graph?.nodes?.length) return [from, to];
+  const s = nearestNode(graph, from.x, from.z);
+  const t = nearestNode(graph, to.x, to.z);
+  if (s < 0 || t < 0) return [from, to];
+  if (s === t) return [from, to];
+  const path = dijkstraPath(graph, s, t);
+  if (!path) return [from, to];
   // Keep real endpoints, not snapped nodes.
   if (path.length) { path[0] = { x: from.x, z: from.z }; path[path.length - 1] = { x: to.x, z: to.z }; }
   return path;
+}
+
+// Exact coordinate text keeps the leg key deterministic while ensuring two
+// distinct station pairs can never share a cached polyline.
+const coordKey = (v) => String(v);
+
+/**
+ * Cached road route for a fixed leg. `legKey` names the leg (crew id + leg
+ * index); graph version and snapped endpoint coordinates are folded into the
+ * final key, so a rebuilt graph or moved station misses instead of serving a
+ * stale polyline. The polyline + segment lengths are computed once per key;
+ * repeated frames only do the O(segments) length walk.
+ *
+ * Returns { routed: true, polyline, segments, total } or { routed: false }
+ * when there is no graph / no distinct snap / no path — the caller then holds
+ * the station, exactly like the uncached path.
+ */
+export function cachedRoadRoute(graph, from, to, legKey = '') {
+  if (!graph?.nodes?.length || !graph?.adj?.length) return { routed: false };
+  const key = `${graphVersion(graph)}|${legKey}|${coordKey(from.x)},${coordKey(from.z)}|${coordKey(to.x)},${coordKey(to.z)}`;
+  const hit = _routeCache.get(key);
+  if (hit) { _cacheHits += 1; return hit; }
+  _cacheMisses += 1;
+  const store = (entry) => {
+    if (_routeCache.size >= ROUTE_CACHE_LIMIT) {
+      // Map keeps insertion order: drop the oldest leg first.
+      const oldest = _routeCache.keys().next().value;
+      _routeCache.delete(oldest);
+    }
+    _routeCache.set(key, entry);
+    return entry;
+  };
+  const s = nearestNode(graph, from.x, from.z);
+  const t = nearestNode(graph, to.x, to.z);
+  if (s < 0 || t < 0 || s === t) return store({ routed: false });
+  const path = dijkstraPath(graph, s, t);
+  if (!path || path.length < 2) return store({ routed: false });
+  // Match the legacy inline route exactly: real endpoints + interior nodes.
+  const polyline = [{ x: from.x, z: from.z }, ...path.slice(1, -1), { x: to.x, z: to.z }];
+  const segments = new Float64Array(polyline.length - 1);
+  let total = 0;
+  for (let i = 0; i + 1 < polyline.length; i++) {
+    const dx = polyline[i + 1].x - polyline[i].x;
+    const dz = polyline[i + 1].z - polyline[i].z;
+    const l = Math.hypot(dx, dz);
+    segments[i] = l;
+    total += l;
+  }
+  return store({ routed: true, polyline, segments, total });
 }
 
 // Asset supply bounds (axis-aligned) from resolved anchors.
@@ -128,4 +235,8 @@ export function wanderTargetOnRoads(graph, from, bounds, rng = Math.random) {
   return { x: graph.nodes[idx].x, z: graph.nodes[idx].z };
 }
 
-export function _resetForTest() { _graph = null; _fetched = null; }
+export function _resetForTest() {
+  _graph = null;
+  _fetched = null;
+  resetRouteCacheStats();
+}

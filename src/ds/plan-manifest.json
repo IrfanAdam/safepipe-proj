@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T19:07:28.631Z",
+  "generated": "2026-12-07T19:07:31.730Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -21,6 +21,15 @@
     "2026-12-07_134600-changelog-ds-parity.md"
   ],
   "commits": [
+    {
+      "sha": "bf9c0dc",
+      "full": "bf9c0dcd32873fb7cfd9c8eaa8813b6b74194202",
+      "date": "2026-12-08",
+      "time": "00:33",
+      "subject": "perf(map): camera-only wheel path + settle detail loads [plan:2026-10-13_233337-ops3d-twin-work.md#phase-05]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-05"
+    },
     {
       "sha": "a4a6a9c",
       "full": "a4a6a9cf398c1817818d56bc236985e3c45d8308",
@@ -7663,6 +7672,15 @@
       "anchor": null
     },
     {
+      "sha": "d58e865",
+      "full": "d58e8655b9645fa3dd8a563e3122457c8f696560",
+      "date": "2026-12-08",
+      "time": "00:33",
+      "subject": "perf(map): camera-only wheel path + settle detail loads [plan:2026-10-13_233337-ops3d-twin-work.md#phase-05]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-05"
+    },
+    {
       "sha": "8d610d8",
       "full": "8d610d82769c46d9c36d62b520c42291c7cfe801",
       "date": "2026-10-20",
@@ -7808,13 +7826,9 @@
     }
   ],
   "wip": [
-    "src/map/main.js",
-    "tests/map-center-settle.test.js",
-    "tests/map-defer-heavy.test.js",
-    "tests/map-handoff-scrub.test.js",
-    "tests/map-intent-precache.test.js",
-    "tests/map-lock-timing.test.js",
-    "tests/map-wheel-hotpath.test.js",
-    "tests/map-wheel-speed.test.js"
+    "public/version.json",
+    "src/ring2/ops/crews.js",
+    "src/ring2/ops/road-graph.js",
+    "tests/ring2-route-cache.test.js"
   ]
 }
