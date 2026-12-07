@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07T16:17:55.265Z",
+  "generated": "2026-12-07T16:20:22.754Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -21,6 +21,15 @@
     "2026-12-07_134600-changelog-ds-parity.md"
   ],
   "commits": [
+    {
+      "sha": "385e722",
+      "full": "385e72284924eafec9a8054d0c3d7d6a035af891",
+      "date": "2026-12-07",
+      "time": "21:48",
+      "subject": "docs(plan): record ops UI realism revision [plan:2026-10-13_233337-ops3d-twin-work.md#phase-05]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-05"
+    },
     {
       "sha": "09240a9",
       "full": "09240a9e131f8e597a86cca265ef06a28593f5dc",
@@ -7763,9 +7772,7 @@
     }
   ],
   "wip": [
-    ".hermes/plans/2026-10-13_233337-ops3d-twin-work.md",
     "package.json",
-    "public/version.json",
     "tests/deploy-stamp.test.js"
   ]
 }
