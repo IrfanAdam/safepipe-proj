@@ -262,6 +262,7 @@ test('twin ops layer: repeated frames write nothing and read no layout', async (
   const layer = createTwinOpsLayer({ container, camera, registry, yAt: () => 100 });
   t.after(() => layer.dispose());
   t.after(() => layer.dispose());
+  layer.setActive(true);
   assert.equal(layer.update(), true);
   assert.ok(writes.length > 0, 'first frame paints');
 
@@ -279,6 +280,7 @@ test('twin ops layer: crew cadence + WO selection stays one diamond', async (t) 
   const layer = createTwinOpsLayer({ container, camera, registry, yAt: () => 100 });
   t.after(() => layer.dispose());
   t.after(() => layer.dispose());
+  layer.setActive(true);
   layer.update();
 
   const first = layer.crewStates();
@@ -295,37 +297,36 @@ test('twin ops layer: crew cadence + WO selection stays one diamond', async (t) 
     'deselect hides the diamond');
 });
 
-test('twin ops layer: inert below OPS_MIN_ZOOM, resumes at the site', async (t) => {
-  const { createTwinOpsLayer, OPS_MIN_ZOOM } = await import('../src/ring2/ops/twin-layer.js');
-  assert.equal(OPS_MIN_ZOOM, 12.8, 'gate sits at z12.8');
+test('twin ops layer: default hidden; parent-map zoom is no longer a gate', async (t) => {
+  const { createTwinOpsLayer, OPS_SETTLE_MS } = await import('../src/ring2/ops/twin-layer.js');
+  assert.equal(OPS_SETTLE_MS, 180, 'settle deadline is 180ms');
 
-  // Embedded in the map page at country zoom.
-  let { container, camera } = twinHarness({ parentZoom: 5.1 });
-  let layer = createTwinOpsLayer({ container, camera, registry, yAt: () => 100 });
+  // Embedded in the map page at country zoom: the parent zoom must not matter.
+  const { container, camera } = twinHarness({ parentZoom: 5.1 });
+  t.after(() => { delete globalThis.window; });
+  const layer = createTwinOpsLayer({ container, camera, registry, yAt: () => 100 });
   t.after(() => layer.dispose());
-  assert.equal(layer.active(), false, 'country zoom is inactive');
-  assert.equal(layer.update(), false, 'update() is a no-op below the band');
-  assert.equal(layer.el.hidden, true, 'markers hidden below the band');
+  assert.equal(layer.active(), false, 'default hidden, not auto-active');
+  assert.equal(layer.update(), false, 'default update does no ops work');
+  assert.equal(layer.el.hidden, true, 'markers hidden at the country parent zoom');
   resetWrites();
   for (let i = 0; i < 30; i += 1) layer.update();
   assert.equal(writes.length, 0, `hidden twin writes nothing (${writes.slice(0, 6).join(',')})`);
-  assert.equal(layoutReads.rect, 0, 'no layout read below the band');
+  assert.equal(layoutReads.rect, 0, 'no layout read while hidden');
 
-  // Country → site scroll: the parent zoom crosses 12.8 and work resumes.
-  ({ container, camera } = twinHarness({ parentZoom: 13.17 }));
-  layer = createTwinOpsLayer({ container, camera, registry, yAt: () => 100 });
-  t.after(() => layer.dispose());
-  assert.equal(layer.active(), true, 'site zoom activates the twin layer');
-  assert.equal(layer.update(), true);
-  assert.equal(layer.el.hidden, false, 'markers visible at the site');
-  assert.equal(layer.crewStates().length, 3, 'three crews animate at the site');
+  // OPS forced on: a fixed camera shows immediately at the same country zoom.
+  assert.equal(layer.setActive(true), true, 'force on + twin mode');
+  assert.equal(layer.update(), true, 'forced layer settles at any parent zoom');
+  assert.equal(layer.el.hidden, false, 'markers visible at the country zoom');
+  assert.equal(layer.crewStates().length, 3, 'three crews animate once shown');
+  assert.equal(layer.stats().visibleFacilities, 4, 'actual-visible stats agree');
 
-  // Mid-scroll (below the band) it goes inert again.
-  globalThis.window.parent.__mapProbe.mapZoom = 9.4;
-  assert.equal(layer.update(), false, 'transition band stays inert');
-  assert.equal(layer.el.hidden, true, 'markers hidden during transit');
-
-  delete globalThis.window;
+  // A camera move parks it again (settle gate, not zoom).
+  camera.position.x += 5;
+  camera.updateMatrixWorld();
+  assert.equal(layer.update(), false, 'moving camera hides the layer');
+  assert.equal(layer.el.hidden, true, 'markers hidden during motion');
+  assert.equal(layer.stats().visibleCrews, 0, 'actual-visible stats read 0');
 });
 
 test('ops layer sources carry no layout reads on the frame path', () => {
@@ -336,10 +337,14 @@ test('ops layer sources carry no layout reads on the frame path', () => {
       `${rel}: update() must not read layout`);
     // ONE owner: the map layer imports the gate value from scrolltrigger.js
     // (a4a6a9c) — a local re-declaration is the regression this pins. The
-    // twin layer is a separate bundle and keeps its own literal.
+    // twin layer has NO parent-map zoom gate any more: it is default-hidden
+    // and settles on the OPS switch + twin mode.
     assert.match(src, rel.includes('twin-layer')
-      ? /OPS_MIN_ZOOM = 12\.8/
+      ? /OPS_SETTLE_MS = 180/
       : /OPS_MIN_ZOOM \} from '\.\/scrolltrigger\.js'/, `${rel}: site gate constant`);
+    if (rel.includes('twin-layer')) {
+      assert.doesNotMatch(src, /OPS_MIN_ZOOM\s*=/, 'twin ops has no parent-map zoom gate');
+    }
     assert.match(src, /CREW_REFRESH_MS = 250/, `${rel}: crew cadence`);
   }
 });

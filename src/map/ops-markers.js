@@ -206,11 +206,12 @@ export function createMapOpsLayer({
     btn.dataset.testid = 'ops-map-marker';
     btn.dataset.key = anchor.key;
     btn.dataset.type = anchor.type;
-    btn.title = `${anchor.label} · ${anchor.key}`;
+    btn.title = `${sig.label ?? anchor.type.toUpperCase()} · ${anchor.label} · ${anchor.key}`;
+    btn.setAttribute('aria-label', `${anchor.label} (${sig.label ?? anchor.type}) facility marker`);
     btn.style.setProperty('--hatch-angle', `${sig.angle}deg`);
     btn.style.setProperty('--hatch-gap', `${Math.max(4, sig.spacing / 2)}px`);
     btn.style.setProperty('--mark-shape', sig.shape === 'circle' ? '50%' : '2px');
-    btn.appendChild(el('span', 'ops-mark__glyph', sig.label));
+    btn.appendChild(el('span', 'ops-mark__glyph', sig.short ?? sig.label ?? anchor.type));
     btn.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -277,6 +278,41 @@ export function createMapOpsLayer({
     markersEl.appendChild(btn);
     crewEls.set(crew.id, btn);
   }
+
+  /* ---- compact marker key (map hotspot legend) --------------------------
+   * Lives inside the ops layer so the layer's own visibility gate hides it.
+   * Short glyphs only (C/V/T); full names belong to the marker titles. The
+   * red-arc note is honest: sector arcs are fixture health, never a live
+   * incident feed. Pointer-events:none — it never steals a map gesture. */
+  const mapLegend = el('div', 'ops-map-legend');
+  mapLegend.setAttribute('data-testid', 'ops-map-legend');
+  mapLegend.setAttribute('aria-hidden', 'true');
+  mapLegend.appendChild(el('div', 'ops-map-legend__head', 'MARKER KEY'));
+  const placedTypes = new Set(facilityAnchors.map((anchor) => anchor.type));
+  for (const [type, sig] of Object.entries(OPS_MARKER_TYPES)) {
+    if (!placedTypes.has(type)) continue;
+    const row = el('div', 'ops-map-legend__row');
+    const swatch = el('span', 'ops-map-legend__swatch');
+    swatch.dataset.type = type;
+    swatch.style.setProperty('--hatch-angle', `${sig.angle}deg`);
+    swatch.style.setProperty('--hatch-gap', `${Math.max(3, sig.spacing / 3)}px`);
+    swatch.style.setProperty('--mark-shape', sig.shape === 'circle' ? '50%' : '2px');
+    swatch.appendChild(el('span', 'ops-map-legend__glyph', sig.short ?? sig.label));
+    row.appendChild(swatch);
+    row.appendChild(el('span', 'ops-map-legend__label', sig.label));
+    mapLegend.appendChild(row);
+  }
+  const crewLegend = el('div', 'ops-map-legend__row');
+  crewLegend.appendChild(el('span', 'ops-map-legend__swatch ops-map-legend__swatch--crew'));
+  crewLegend.appendChild(el('span', 'ops-map-legend__label', 'CREW MODELLED'));
+  mapLegend.appendChild(crewLegend);
+  const woLegend = el('div', 'ops-map-legend__row');
+  woLegend.appendChild(el('span', 'ops-map-legend__swatch ops-map-legend__swatch--wo', '◇'));
+  woLegend.appendChild(el('span', 'ops-map-legend__label', 'WO SELECTED'));
+  mapLegend.appendChild(woLegend);
+  mapLegend.appendChild(el('div', 'ops-map-legend__note',
+    'RED SECTOR ARCS = FIXTURE HEALTH · NOT A LIVE INCIDENT'));
+  layer.appendChild(mapLegend);
 
   // ---- projection / painting ---------------------------------------------
   // Layout reads are event-driven (map resize / focus fit), never per frame:

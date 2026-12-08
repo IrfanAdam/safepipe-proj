@@ -14,6 +14,7 @@
 import './ops.css';
 import { woRows, WO_META } from './workorders.js';
 import { CREWS, formatPingAge } from './crews.js';
+import { OPS_MARKERS, OPS_MARKER_TYPES } from './markers.js';
 
 const el = (tag, className, text) => {
   const node = document.createElement(tag);
@@ -70,6 +71,43 @@ export function mountOpsPanel(root, {
   const note = el('div', 'ops-panel__note', `FIXTURE · ${WO_META.count} deterministic WOs — not real maintenance records`);
   note.setAttribute('data-testid', 'ops-wo-note');
   body.appendChild(note);
+
+  /* MARKER KEY — the 20px map/twin glyphs carry a one-letter key (C/V/T/W);
+   * this block spells each placed type out with its hatch swatch + count, and
+   * states the two non-hatch marks honestly (modelled crews; red = modelled
+   * incident for the SIM lane, never a live incident feed). */
+  const markerKey = el('div', 'ops-marker-key');
+  markerKey.setAttribute('data-testid', 'ops-marker-key');
+  markerKey.appendChild(el('div', 'ops-marker-key__head', 'MARKER KEY'));
+  const placedCounts = {};
+  for (const marker of OPS_MARKERS) {
+    placedCounts[marker.type] = (placedCounts[marker.type] ?? 0) + 1;
+  }
+  for (const [type, sig] of Object.entries(OPS_MARKER_TYPES)) {
+    const count = placedCounts[type] ?? 0;
+    if (!count) continue;
+    const row = el('div', 'ops-marker-key__row');
+    row.dataset.type = type;
+    const swatch = el('span', 'ops-marker-key__swatch');
+    swatch.style.setProperty('--hatch-angle', `${sig.angle}deg`);
+    swatch.style.setProperty('--hatch-gap', `${Math.max(3, sig.spacing / 3)}px`);
+    swatch.style.setProperty('--mark-shape', sig.shape === 'circle' ? '50%' : '2px');
+    swatch.appendChild(el('span', 'ops-marker-key__glyph', sig.short ?? sig.label));
+    row.appendChild(swatch);
+    row.appendChild(el('span', 'ops-marker-key__label', sig.label));
+    row.appendChild(el('span', 'ops-marker-key__count', `×${count}`));
+    markerKey.appendChild(row);
+  }
+  const crewKey = el('div', 'ops-marker-key__row');
+  crewKey.appendChild(el('span', 'ops-marker-key__swatch ops-marker-key__swatch--crew'));
+  crewKey.appendChild(el('span', 'ops-marker-key__label', 'CREW · MODELLED'));
+  crewKey.appendChild(el('span', 'ops-marker-key__count', `×${CREWS.length}`));
+  markerKey.appendChild(crewKey);
+  const incidentKey = el('div', 'ops-marker-key__row ops-marker-key__row--incident');
+  incidentKey.appendChild(el('span', 'ops-marker-key__swatch ops-marker-key__swatch--incident'));
+  incidentKey.appendChild(el('span', 'ops-marker-key__label', 'RED = MODELED INCIDENT (SIM)'));
+  markerKey.appendChild(incidentKey);
+  body.appendChild(markerKey);
 
   const list = el('div', 'ops-wo-list');
   list.setAttribute('data-testid', 'ops-wo-list');

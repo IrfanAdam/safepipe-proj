@@ -34,12 +34,58 @@ const el = (tag, className, text) => {
 };
 
 /**
- * Owner gate: the twin's ops layer is settled-site instrumentation. While the
- * parent map is outside the site band the layer does no projection, no crew
- * route walk and no DOM writes — the prewarmed twin iframe stays silent during
- * a country→site scroll and resumes when the site view settles.
+ * Camera-settle deadline (ms). The ops overlay is a layout job, not a
+ * per-frame animation: while the twin camera moves (orbit/zoom/damping) the
+ * layer hides and does no projection at all; once the pose has been still for
+ * this long it re-projects once and shows. This is the alignment fix — markers
+ * never chase a moving camera and the settled frame gets one clean layout.
+ *
+ * The parent-map zoom gate (OPS_MIN_ZOOM) deliberately does NOT live here:
+ * twin ops are gated by the OPS switch + twin mode + this settle, so a
+ * forced-on layer is evaluable at any parent zoom. The map-side ops layer
+ * still owns OPS_MIN_ZOOM.
  */
-export const OPS_MIN_ZOOM = 12.8;
+export const OPS_SETTLE_MS = 180;
+
+/* Screen-space settle law. OrbitControls damping decays asymptotically: a
+ * released drag keeps nudging the camera by micrometres for many seconds, so
+ * any raw / quantised pose key reads that invisible tail as "still moving" and
+ * the layer never comes back. Instead, project a few probe points through the
+ * previous and current view and treat the frame as still once nothing moves
+ * more than OPS_STILL_PX on screen. Real motion (orbit, zoom, flight) always
+ * exceeds it on the first frame. */
+export const OPS_STILL_PX = 0.05;
+
+const OPS_PROBE_POINTS = Object.freeze([
+  new THREE.Vector3(0, 0, 0),
+  new THREE.Vector3(750, 0, 0),
+  new THREE.Vector3(0, 0, 750),
+  new THREE.Vector3(0, 140, 0),
+]);
+
+/** Snapshot the view matrices a later frame is compared against. */
+export function snapshotCamera(camera) {
+  return {
+    inv: new THREE.Matrix4().copy(camera.matrixWorld).invert(),
+    proj: new THREE.Matrix4().copy(camera.projectionMatrix),
+  };
+}
+
+/** Largest on-screen displacement (px) of the probe points since `prev`. */
+export function cameraScreenDeltaPx(prev, camera, width, height) {
+  if (!prev || !camera) return Infinity;
+  const inv = new THREE.Matrix4().copy(camera.matrixWorld).invert();
+  const proj = camera.projectionMatrix;
+  const v = new THREE.Vector3();
+  let max = 0;
+  for (const point of OPS_PROBE_POINTS) {
+    const a = v.copy(point).applyMatrix4(prev.inv).applyMatrix4(prev.proj);
+    const ax = a.x, ay = a.y;
+    const b = v.copy(point).applyMatrix4(inv).applyMatrix4(proj);
+    max = Math.max(max, Math.abs(ax - b.x) * width / 2, Math.abs(ay - b.y) * height / 2);
+  }
+  return max;
+}
 
 /**
  * @param {object} opts
@@ -69,6 +115,8 @@ export function createTwinOpsLayer({
 
   const layer = el('div', 'ops-twin-layer');
   layer.setAttribute('data-testid', 'ops-twin-layer');
+  // Default hidden: only the OPS switch (via setActive) can show it.
+  layer.hidden = true;
   const markersEl = el('div', 'ops-twin-markers');
   layer.appendChild(markersEl);
   container.appendChild(layer);
@@ -92,13 +140,25 @@ export function createTwinOpsLayer({
    * for an idle slot after the first frame instead of competing with it.
    * Crews hold their WO station until the graph lands (crewPositionAt's
    * no-graph path), so a slow fetch never draws a diagonal or an error. */
-  let explicitActive = null; // test/caller override; null = follow the parent map zoom
-  let opsSuspended = false;
+  // Default OFF: the twin's ops markers are hidden until the OPS switch
+  // explicitly forces them on. There is no standalone auto-active path.
+  let explicitActive = false;
+  // Layer visibility as last applied by the settle gate (stats read this).
+  let layerShown = false;
+  // View matrices at the last update call. When the probe points have moved
+  // more than OPS_STILL_PX on screen the camera is moving: hide, do no
+  // projection, and wait for the settle deadline before the one settled
+  // layout. Measured in pixels so the invisible damping tail cannot keep the
+  // gate armed forever.
+  let lastCam = snapshotCamera(camera);
+  let settleDeadline = 0;
   let roadGraphRequested = false;
   let roadGraphHandle = 0;
   function loadRoadGraphIdle() {
     roadGraphHandle = 0;
     if (disposed || roadGraphRequested || roadGraph) return;
+    // Hidden/default-off layer: no graph fetch or crew routing at all.
+    if (!layerShown || !opsActive()) return;
     roadGraphRequested = true;
     ensureRoadGraph()
       .then((g) => {
@@ -109,7 +169,8 @@ export function createTwinOpsLayer({
       .catch(() => { roadGraphRequested = false; });
   }
   function scheduleRoadGraphIdle() {
-    if (disposed || roadGraphRequested || roadGraph) return;
+    if (disposed || roadGraphRequested || roadGraph || roadGraphHandle) return;
+    if (!layerShown || !opsActive()) return;
     // After the first paint: rAF -> idle -> fetch.
     const idle = () => {
       if (typeof requestIdleCallback === 'function') {
@@ -119,54 +180,46 @@ export function createTwinOpsLayer({
     };
     try { requestAnimationFrame(() => setTimeout(idle, 0)); } catch { idle(); }
   }
-  scheduleRoadGraphIdle();
 
   /**
-   * Zoom of the map page that embeds this twin (same-origin). Returns:
-   *   undefined — no map parent (standalone twin / gallery embed): stay active
-   *   null      — map parent present but no zoom telemetry yet: hold inert
-   *   number    — live map zoom
+   * True only when the OPS switch has forced the layer on and the host's
+   * twin-mode callback agrees (mix 0 = satellite → no twin ops). There is no
+   * standalone auto-active path and no parent-map zoom gate here.
    */
-  function parentMapZoom() {
-    try {
-      const win = typeof window !== 'undefined' ? window : null;
-      if (!win || win === win.parent) return undefined;
-      const probe = win.parent.__mapProbe;
-      if (!probe || typeof probe !== 'object') return undefined;
-      const z = Number(probe.mapZoom ?? probe.view?.z ?? probe.scrub?.zoom);
-      return Number.isFinite(z) ? z : null;
-    } catch {
-      return undefined; // cross-origin parent: keep the layer active
-    }
-  }
-
-  /** True only in the settled site band (parent z >= OPS_MIN_ZOOM). */
   function opsActive() {
     if (disposed) return false;
-    if (explicitActive !== null) return explicitActive;
-    try { if (typeof isActive === 'function' && !isActive()) return false; } catch { /* gate is best-effort */ }
-    const z = parentMapZoom();
-    if (z === undefined) return true;
-    if (z === null) return false;
-    return z >= OPS_MIN_ZOOM;
+    if (explicitActive !== true) return false;
+    try {
+      if (typeof isActive === 'function' && !isActive()) return false;
+    } catch { return false; }
+    return true;
   }
 
-  /** Hide/show once per crossing; repeat frames below the band cost nothing. */
-  function gate() {
-    if (opsActive()) {
-      if (opsSuspended) {
-        opsSuspended = false;
-        layer.hidden = false;
-        lastPos.clear();
-      }
-      return true;
-    }
-    if (!opsSuspended) {
-      opsSuspended = true;
+  /** Hide once; repeat frames while hidden cost nothing. A pending idle/timer
+   * road-graph fetch is cancelled — a quick toggle-on/off must not build the
+   * graph while hidden. */
+  function hideOps() {
+    if (!layer.hidden) {
       layer.hidden = true;
       lastPos.clear();
     }
-    return false;
+    layerShown = false;
+    if (roadGraphHandle) {
+      try { cancelIdleCallback(roadGraphHandle); } catch { /* not an idle handle */ }
+      try { clearTimeout(roadGraphHandle); } catch { /* not a timer */ }
+      roadGraphHandle = 0;
+    }
+  }
+
+  /** Show once; the caller then runs the settled projection pass. */
+  function showOps() {
+    const wasHidden = layer.hidden;
+    if (wasHidden) {
+      layer.hidden = false;
+      lastPos.clear();
+    }
+    layerShown = true;
+    if (wasHidden) scheduleRoadGraphIdle();
   }
 
   // ---- facility markers ---------------------------------------------------
@@ -177,12 +230,14 @@ export function createTwinOpsLayer({
     btn.dataset.testid = 'ops-marker';
     btn.dataset.key = anchor.key;
     btn.dataset.type = anchor.type;
-    btn.title = `${anchor.label} · ${anchor.key}`;
-    btn.setAttribute('aria-label', `${anchor.label} facility marker`);
+    btn.title = `${sig.label} · ${anchor.label} · ${anchor.key}`;
+    btn.setAttribute('aria-label', `${anchor.label} (${sig.label}) facility marker`);
     btn.style.setProperty('--hatch-angle', `${sig.angle}deg`);
     btn.style.setProperty('--hatch-gap', `${Math.max(4, sig.spacing / 2)}px`);
     btn.style.setProperty('--mark-shape', sig.shape === 'circle' ? '50%' : '2px');
-    const glyph = el('span', 'ops-mark__glyph', sig.label);
+    // The 20px glyph carries the short key (C/V/T/W); the full type name stays
+    // in title/aria, and the drawer MARKER KEY spells it out.
+    const glyph = el('span', 'ops-mark__glyph', sig.short ?? sig.label);
     const label = el('span', 'ops-mark__label', anchor.label);
     btn.appendChild(glyph);
     btn.appendChild(label);
@@ -330,7 +385,9 @@ export function createTwinOpsLayer({
   let lastCrewRefreshAt = 0;
 
   function refreshCrews(now = Date.now(), force = false) {
-    if (!opsActive()) return crewStates;
+    // Actual visibility gate: a hidden/default-off/settling layer samples no
+    // crew states and runs no route walk (zero crew ticks, zero graph work).
+    if (!opsActive() || !layerShown) return crewStates;
     if (!force && now >= lastCrewRefreshAt && now - lastCrewRefreshAt < CREW_REFRESH_MS) return crewStates;
     lastCrewRefreshAt = now;
     if (!supplyBounds) {
@@ -399,6 +456,8 @@ export function createTwinOpsLayer({
   }
 
   function updateWorkOrders() {
+    // No projection/DOM placement while hidden (default off, or mid-settle).
+    if (!layerShown) return;
     const anchors = woAnchorCache();
     for (const [id, node] of woMarkerEls) {
       const anchor = anchors.get(id);
@@ -466,9 +525,28 @@ export function createTwinOpsLayer({
 
   function update() {
     if (disposed) return false;
-    // Owner gate: below the site band the twin's ops layer is inert — no
-    // projections, no crew route walk, no DOM writes.
-    if (!gate()) return false;
+    /* CAMERA SETTLE GATE (alignment fix): any camera move — orbit, zoom,
+     * damping residue, a flight leg — hides the layer immediately and starts
+     * the settle deadline. No projection, no layout, no DOM writes happen
+     * until the pose has been still for OPS_SETTLE_MS; then exactly one
+     * settled pass re-projects and shows. */
+    const deltaPx = cameraScreenDeltaPx(lastCam, camera, viewport.width, viewport.height);
+    lastCam = snapshotCamera(camera);
+    if (deltaPx > OPS_STILL_PX) {
+      settleDeadline = Date.now() + OPS_SETTLE_MS;
+      hideOps();
+      return false;
+    }
+    // OPS switch + twin mode only: default off, no parent-map zoom gate.
+    if (!opsActive()) {
+      hideOps();
+      return false;
+    }
+    if (Date.now() < settleDeadline) {
+      hideOps();
+      return false;
+    }
+    showOps();
     updateFacilities();
     updateWorkOrders();
     refreshCrews(Date.now());
@@ -541,14 +619,26 @@ export function createTwinOpsLayer({
   }
 
   function stats() {
-    const visibleWo = [...woMarkerEls.values()].filter((node) => !node.hidden).length;
+    // Actual visibility, not mounted counts: a hidden/default-off/settling
+    // layer reports zero of everything even though the nodes stay mounted.
+    const shown = layerShown && !layer.hidden;
+    const visibleFacilities = shown
+      ? [...facilityEls.values()].filter((node) => node.style?.opacity !== '0').length
+      : 0;
+    const visibleWorkOrders = shown
+      ? [...woMarkerEls.values()].filter((node) => !node.hidden).length
+      : 0;
+    const visibleCrews = shown
+      ? [...crewEls.values()].filter((node) => node.btn.style?.opacity !== '0').length
+      : 0;
     return {
       facilities: facilities.length,
       workOrders: woMarkerEls.size,
       crews: crewEls.size,
-      visibleFacilities: facilities.length,
-      visibleWorkOrders: visibleWo,
-      visibleCrews: crewEls.size,
+      visibleFacilities,
+      visibleWorkOrders,
+      visibleCrews,
+      hidden: !shown,
       selectedAsset,
       selectedWo,
       day,
@@ -580,9 +670,10 @@ export function createTwinOpsLayer({
     crewStates: () => crewStates,
     active: () => opsActive(),
     isActive: () => opsActive(),
-    /** Force the site gate (true/false) or hand control back to the parent map (null). */
+    /** Force the layer on (subject to twin mode + camera settle) or off.
+     * `null`/undefined resolve to off — default-hidden is the contract. */
     setActive(next) {
-      explicitActive = next === null || next === undefined ? null : !!next;
+      explicitActive = next === null || next === undefined ? false : !!next;
       update();
       return opsActive();
     },

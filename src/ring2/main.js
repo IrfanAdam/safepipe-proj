@@ -259,10 +259,10 @@ let assetHighlight = null;
 // Phase 05 ops layer: spatial markers/crews + the WO/crew HUD list.
 let opsLayer = null;
 /* Explicit OPS switch (hud-overlays.js broadcasts `ops3d:ops-toggle`). The
- * switch is a force: true shows every marker regardless of zoom, false hides
- * them; until it is touched the layer keeps its normal 12.8 gate. The flag is
- * kept even when the layer has not mounted yet (hidden prewarm / late open),
- * so the post-create call below can apply it. */
+ * switch is the ONLY enable: markers are hidden by default, and true forces
+ * them on at any zoom while the twin-mode predicate holds (mix >= 50). false
+ * hides. The flag is kept even when the layer has not mounted yet (hidden
+ * prewarm / late open), so the post-create call below can apply it. */
 let opsForced = false;
 try {
   if (typeof window !== 'undefined') {
@@ -305,6 +305,15 @@ function ensureRegistry() {
   registryPromise = loadRegistry()
     .then((registry) => {
       assetRegistry = registry;
+      // Probe surface for other lanes (sim incident mapping): the array and
+      // the registry itself. `assets` stays the registry getter on __ring2 —
+      // never assign to it.
+      try {
+        if (typeof window !== 'undefined' && window.__ring2) {
+          window.__ring2.assetList = registry?.list ?? [];
+          window.__ring2.registry = registry;
+        }
+      } catch { /* probe write is best-effort */ }
       return registry;
     })
     .catch((err) => {
@@ -748,6 +757,13 @@ async function initTwinUi() {
         onHover: (record) => hoverAsset(record),
         onWorkOrder: (wo, record) => selectWorkOrder(wo, record, { focus: true }),
         onCrew: (state) => selectCrew(state),
+        /* Twin mode only: mix 0 = satellite, 100 = twin. A forced-on layer
+         * is evaluable at ANY parent-map zoom; the 50 floor just keeps ops
+         * off the satellite photo. Absent/NaN mix counts as twin. */
+        isActive: () => {
+          const m = mixCtl?.getMix?.();
+          return !Number.isFinite(m) || m >= 50;
+        },
       });
       /* A switch press before the layer mounted (hidden prewarm, late open)
        * still wins: apply the kept force now. */
@@ -3145,7 +3161,7 @@ async function boot() {
     get sound() { return soundRef; },
     get actions() { return opsPipeline; },
     get actionsPanel() { return actionsPanel; },
-    selectAsset: (key) => selectAsset(key),
+    selectAsset: (key, opts) => selectAsset(key, opts),
     pickAt: (clientX, clientY) => pickAt(clientX, clientY),
     setTime: (day) => setTime(day),
     getTimeState: () => getTimeState(),

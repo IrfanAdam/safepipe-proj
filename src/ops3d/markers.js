@@ -14,13 +14,13 @@
 
 export const HATCH_SIGNATURES = {
   // Chamfered RECT, 45°, dense — the big built footprint.
-  compressor: { shape: 'rect', angle: 45, spacing: 9, label: 'COMPRESSOR' },
+  compressor: { shape: 'rect', angle: 45, spacing: 9, label: 'COMPRESSOR', short: 'C' },
   // CIRCLE, 135° (−45°), finest — reads against the compressor at a glance.
-  valve: { shape: 'circle', angle: 135, spacing: 6, label: 'VALVE' },
+  valve: { shape: 'circle', angle: 135, spacing: 6, label: 'VALVE', short: 'V' },
   // Chamfered RECT, 30°, sparse — same family as compressor, looser fill.
-  terminal: { shape: 'rect', angle: 30, spacing: 13, label: 'TERMINAL' },
+  terminal: { shape: 'rect', angle: 30, spacing: 13, label: 'TERMINAL', short: 'T' },
   // CIRCLE, 60°, medium — pads / wellheads / sensor masts.
-  wellhead: { shape: 'circle', angle: 60, spacing: 10, label: 'WELLHEAD · SENSOR' },
+  wellhead: { shape: 'circle', angle: 60, spacing: 10, label: 'WELLHEAD · SENSOR', short: 'W' },
 };
 
 const KNOWN = new Set(Object.keys(HATCH_SIGNATURES));

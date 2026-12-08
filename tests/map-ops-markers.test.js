@@ -97,11 +97,29 @@ test('map ops layer: no route canvas, crew dots stay on their WO stations', asyn
     || n.dataset?.testid === 'ops-trails-toggle');
   assert.equal(trailHooks.length, 0, 'no trail canvas / toggle hook');
 
-  // The layer is a single markers wrapper.
+  // The layer is the markers wrapper + the compact hotspot legend.
   const layerRoot = findAll(map.container, byTestId('ops-map-layer'))[0];
   assert.ok(layerRoot, 'ops map layer mounted');
-  assert.equal(layerRoot.children.length, 1);
+  assert.equal(layerRoot.children.length, 2);
   assert.equal(layerRoot.children[0].className, 'ops-map-markers');
+  const legend = findAll(map.container, byTestId('ops-map-legend'))[0];
+  assert.ok(legend, 'map hotspot legend mounted inside the ops layer');
+  assert.equal(legend.className, 'ops-map-legend');
+  const legendText = findAll(legend, () => true).map((n) => String(n.textContent ?? '')).join(' | ');
+  assert.match(legendText, /MARKER KEY/);
+  assert.match(legendText, /CREW MODELLED/);
+  assert.match(legendText, /WO SELECTED/);
+  assert.match(legendText, /RED SECTOR ARCS = FIXTURE HEALTH · NOT A LIVE INCIDENT/,
+    'honest red-arc note (fixture health, not a live incident)');
+  const legendGlyphs = findAll(legend, (n) => n.className === 'ops-map-legend__glyph');
+  assert.deepEqual(legendGlyphs.map((n) => n.textContent).sort(), ['C', 'T', 'V'],
+    'short glyph key C/V/T');
+  // Facility marker glyphs use the short key; the full type stays in the title.
+  for (const node of findAll(map.container, byTestId('ops-map-marker'))) {
+    const glyph = findAll(node, (n) => n.className === 'ops-mark__glyph')[0];
+    assert.ok(['C', 'V', 'T'].includes(glyph.textContent), `${node.dataset.type}: short glyph`);
+    assert.match(node.title, /COMPRESSOR|VALVE|TERMINAL/, `${node.dataset.type}: full type in title`);
+  }
 
   // Every crew dot is placed AND sits exactly on the WO anchor it pinged from.
   const { WORK_ORDERS } = await import('../src/ring2/time/work-orders.js');

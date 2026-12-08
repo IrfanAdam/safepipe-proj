@@ -122,6 +122,25 @@ test('OPS is independent of the single-popover manager', () => {
   hud.dispose();
 });
 
+test('▣ legend rows reflect current marker reality (short key, crew, incident)', () => {
+  const { hud } = buildHud();
+  const flat = (node, out = []) => {
+    out.push(node);
+    for (const child of node.children ?? []) flat(child, out);
+    return out;
+  };
+  const text = flat(hud.els.legend).map((n) => String(n.textContent ?? '')).join(' | ');
+  assert.match(text, /COMPRESSOR · C/);
+  assert.match(text, /VALVE · V/);
+  assert.match(text, /TERMINAL · T/);
+  assert.match(text, /CREW · MODELLED/);
+  assert.match(text, /RED = MODELED INCIDENT/);
+  assert.match(text, /MARKERS DENOTE TYPE · PLACED ASSETS ONLY/);
+  assert.doesNotMatch(text, /PHASE-2 OVERPASS|POSITIONS SCHEMATIC/i,
+    'stale schematic-overpass copy is gone');
+  hud.dispose();
+});
+
 test('OPS styling is token-only (no raw hex in its source block)', () => {
   const src = readFileSync(new URL('../src/ring2/hud-overlays.js', import.meta.url), 'utf8');
   const start = src.indexOf('/* OPS toggle active ink/edge');

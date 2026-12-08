@@ -229,3 +229,198 @@
   letter-spacing: 0.1em;
   opacity: 0.85;
 }
+
+/* ---- Incident legend, summary and focus rows ---------------------------
+ * The legend is a key, never a measurement claim: amber WATCH, red CRITICAL,
+ * and a ring icon meaning "incident at a real asset". Values are injected
+ * from SIM_INCIDENT_THRESHOLDS by hud-sim.js. */
+.ring2-sim__legend {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 5px;
+  border-top: 1px solid var(--ops-border);
+  font-size: var(--ops-fs-sm);
+  letter-spacing: 0.06em;
+}
+
+.ring2-sim__legend-title {
+  color: var(--ops-bone);
+  letter-spacing: 0.14em;
+}
+
+.ring2-sim__legend-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  opacity: 0.9;
+}
+
+.ring2-sim__legend-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ring2-sim__sw {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  box-sizing: border-box;
+  border: 1px solid currentColor;
+}
+
+.ring2-sim__sw--watch {
+  color: var(--ops-amber-watch);
+  background: var(--ops-amber-watch);
+}
+
+.ring2-sim__sw--critical {
+  color: var(--ops-red-critical);
+  background: var(--ops-red-critical);
+}
+
+.ring2-sim__sw--ring {
+  color: var(--ops-pale);
+  background: none;
+  border-radius: 50%;
+}
+
+.ring2-sim__summary {
+  padding-top: 5px;
+  border-top: 1px solid var(--ops-border);
+  color: var(--ops-pale);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ring2-sim__summary[data-severity="critical"] {
+  color: var(--ops-red-critical);
+}
+
+.ring2-sim__incident-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ring2-sim__incident-title {
+  color: var(--ops-bone);
+  letter-spacing: 0.14em;
+}
+
+.ring2-sim__focus {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  background: none;
+  border: 1px solid var(--ops-border-strong);
+  color: var(--ops-pale);
+  font: inherit;
+  font-size: var(--ops-fs-sm);
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.ring2-sim__focus:hover,
+.ring2-sim__focus:focus-visible {
+  border-color: var(--ops-red-critical);
+  color: var(--ops-pale);
+  outline: none;
+}
+
+.ring2-sim__focus:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.ring2-sim__incidents {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 0;
+  max-height: 132px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.ring2-sim__incident {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 3px 5px;
+  background: none;
+  border: 1px solid var(--ops-border);
+  color: var(--ops-ink);
+  font: inherit;
+  font-size: var(--ops-fs-sm);
+  letter-spacing: 0.04em;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ring2-sim__incident:hover,
+.ring2-sim__incident:focus-visible {
+  border-color: var(--ops-pale);
+  color: var(--ops-pale);
+  outline: none;
+}
+
+.ring2-sim__incident--critical {
+  border-left: 2px solid var(--ops-red-critical);
+}
+
+.ring2-sim__incident--watch {
+  border-left: 2px solid var(--ops-amber-watch);
+}
+
+.ring2-sim__chip {
+  padding: 1px 3px;
+  border: 1px solid currentColor;
+  text-align: center;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+}
+
+.ring2-sim__chip--critical {
+  color: var(--ops-red-critical);
+}
+
+.ring2-sim__chip--watch {
+  color: var(--ops-amber-watch);
+}
+
+.ring2-sim__incident-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ring2-sim__incident-depth {
+  color: var(--ops-pale);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Drawer contract: the panel fills the 380 px host, and the incident list is
+ * the only inner scroller (header/legend/summary stay fixed). */
+.ring2-sim.ops-hud__drawer-panel {
+  width: 100%;
+  max-width: 100%;
+}
+
+.ops-hud__drawer .ring2-sim__incidents {
+  max-height: min(140px, 20vh);
+}
+

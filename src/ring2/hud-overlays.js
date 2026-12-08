@@ -38,18 +38,21 @@ function el(tag, cls, text) {
   return n;
 }
 
-/* Static legend rows — verbatim labels from v1 hud.js. Markers denote
- * TYPE; positions stay schematic until Phase-2 Overpass (see hints). */
+/* Static legend rows — short glyph + full type (glyphs match the 20px
+ * twin/map markers). Markers denote TYPE on placed assets only; crews are
+ * modelled dots and red marks a modelled SIM incident, never live data. */
 const LEGEND_ROWS = [
-  ['hatch-compressor', 'COMPRESSOR', 'HATCHED RECT · 45° DENSE'],
-  ['hatch-valve', 'VALVE', 'HATCHED CIRCLE · 135° FINE'],
-  ['hatch-terminal', 'TERMINAL', 'HATCHED RECT · 30° SPARSE'],
-  ['hatch-wellhead', 'WELLHEAD · SENSOR', 'HATCHED CIRCLE · 60°'],
+  ['hatch-compressor', 'COMPRESSOR · C', 'HATCHED RECT · 45° DENSE'],
+  ['hatch-valve', 'VALVE · V', 'HATCHED CIRCLE · 135° FINE'],
+  ['hatch-terminal', 'TERMINAL · T', 'HATCHED RECT · 30° SPARSE'],
+  ['hatch-wellhead', 'WELLHEAD · SENSOR · W', 'HATCHED CIRCLE · 60° (UNPLACED)'],
+  ['dot', 'CREW · MODELLED', 'FIXTURE DOTS · NO REAL PEOPLE'],
+  ['incident', 'RED = MODELED INCIDENT', 'SIM ONLY · NOT A LIVE INCIDENT'],
   ['dash', 'BURIED LINE', 'DASHED · STAYS BURIED BY DESIGN'],
 ];
 
 const LEGEND_HINTS = [
-  'MARKERS DENOTE TYPE · POSITIONS SCHEMATIC (PHASE-2 OVERPASS)',
+  'MARKERS DENOTE TYPE · PLACED ASSETS ONLY',
   'DRAG ORBIT / WHEEL ZOOM / CLICK DRILL / 1-3 VIEWS / ESC UP / H HUD',
 ];
 
@@ -120,6 +123,17 @@ function ensureOpsStyle() {
     `.ops-hud__help--row .ops-hud__ops-btn[aria-pressed="true"] {`,
     `  border-color: ${OPS_ACTIVE_EDGE};`,
     `  color: ${OPS_ACTIVE_INK};`,
+    '}',
+    /* Legend marks that are not hatch swatches: a modelled crew dot and the
+     * modelled-incident red. Token-only; same ink the scene markers use. */
+    '.ops-hud__swatch--dot {',
+    '  background: var(--ops-pale);',
+    '}',
+    '.ops-hud__swatch--incident {',
+    '  height: 8px;',
+    '  width: 8px;',
+    '  margin: 0 6px;',
+    '  background: var(--ops-red-critical);',
     '}',
   ].join('\n');
   document.head.appendChild(style);

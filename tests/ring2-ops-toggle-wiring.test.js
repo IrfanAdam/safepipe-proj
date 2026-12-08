@@ -51,12 +51,27 @@ test('the kept force is applied on create (press before mount still wins)', () =
   assert.match(after, /if \(opsForced\) opsLayer\.setActive\(true\);/, 'post-create force');
 });
 
-test('auto mode is untouched: no isActive predicate is passed to the layer', () => {
+test('the layer is gated by twin mode (mix >= 50), not the parent-map zoom', () => {
   const call = createCall();
   assert.ok(call, 'createTwinOpsLayer call found');
-  assert.doesNotMatch(call, /isActive/, 'no predicate that would disable the 12.8 gate');
+  assert.match(call, /isActive:/, 'a twin-mode predicate is passed');
+  assert.match(call, /mixCtl\?\.getMix\?\.\(\)/, 'predicate reads the live mix');
+  assert.match(call, /!Number\.isFinite\(m\) \|\| m >= 50/, 'twin floor is mix 50');
   assert.match(call, /container:/);
   assert.match(call, /registry,/);
+});
+
+test('registry probe exposes assetList + registry without touching the assets getter', () => {
+  assert.match(mainJs, /get assets\(\) \{ return assetRegistry; \}/, 'assets stays the registry getter');
+  assert.doesNotMatch(mainJs, /__ring2\.assets\s*=/, 'never assigns over the assets getter');
+  assert.match(mainJs, /window\.__ring2\.assetList = registry\?\.list \?\? \[\]/,
+    'exposes the registry list array for other lanes');
+  assert.match(mainJs, /window\.__ring2\.registry = registry/, 'exposes the registry itself');
+});
+
+test('selectAsset probe forwards opts so incident focus can request it', () => {
+  assert.match(mainJs, /selectAsset: \(key, opts\) => selectAsset\(key, opts\)/,
+    'opts are forwarded (focus:true reaches applySelection)');
 });
 
 test('the late-open wait is bounded at 300 s and keeps the gate marker', () => {

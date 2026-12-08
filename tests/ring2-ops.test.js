@@ -480,6 +480,7 @@ test('every crew marker is placed on screen with a distinct position', async () 
   const { createTwinOpsLayer } = await import('../src/ring2/ops/twin-layer.js');
   const { container, camera } = twinLayerHarness();
   const layer = createTwinOpsLayer({ container, camera, registry });
+  layer.setActive(true);
 
   assert.equal(layer.update(), true, 'a frame completes with crews mounted');
   assert.equal(layer.stats().crews, 3);
@@ -511,8 +512,8 @@ test('stale crew-c paints data-stale + a STALE row, and keeps its position', asy
   const { mountOpsPanel } = await import('../src/ring2/ops/ops-panel.js');
   const { container, camera } = twinLayerHarness();
   const layer = createTwinOpsLayer({ container, camera, registry });
+  layer.setActive(true);
   layer.update();
-
   let staleT = null;
   for (let s = 0; s < 2000; s += 17) {
     const ping = crewPingAt(CREWS[2], T0 + s * 1000);
@@ -550,6 +551,7 @@ test('twin ops layer: only the selected WO diamond paints', async () => {
   const { createTwinOpsLayer } = await import('../src/ring2/ops/twin-layer.js');
   const { container, camera } = twinLayerHarness();
   const layer = createTwinOpsLayer({ container, camera, registry });
+  layer.setActive(true);
   layer.update();
 
   const stats = layer.stats();
@@ -596,6 +598,7 @@ test('no trail canvas, no route lines, no TRAILS control — crew dots survive',
   const { mountOpsPanel } = await import('../src/ring2/ops/ops-panel.js');
   const { container, camera } = twinLayerHarness();
   const layer = createTwinOpsLayer({ container, camera, registry });
+  layer.setActive(true);
   for (let i = 0; i < 4; i++) assert.equal(layer.update(), true);
   layer.refreshCrews(T0);
 
@@ -653,6 +656,241 @@ test('no trail canvas, no route lines, no TRAILS control — crew dots survive',
 
   panel.dispose();
   layer.dispose();
+});
+
+/* ---------------- default-off / settle / twin-mode contract ------------ */
+
+test('twin ops layer: default hidden — no marker paints until OPS forces it', async () => {
+  const { createTwinOpsLayer } = await import('../src/ring2/ops/twin-layer.js');
+  const { container, camera } = twinLayerHarness();
+  const savedRic = globalThis.requestIdleCallback;
+  const savedCancel = globalThis.cancelIdleCallback;
+  let idleCalls = 0;
+  let cancelCalls = 0;
+  globalThis.requestIdleCallback = () => { idleCalls += 1; return 1; };
+  globalThis.cancelIdleCallback = () => { cancelCalls += 1; };
+  let layer;
+  try {
+    layer = createTwinOpsLayer({ container, camera, registry });
+    assert.equal(layer.el.hidden, true, 'layer is hidden at creation');
+    assert.equal(layer.active(), false, 'no standalone auto-active');
+    assert.equal(layer.update(), false, 'default frame does no ops work');
+    assert.equal(idleCalls, 0, 'hidden default schedules no road-graph fetch');
+    assert.equal(layer.crewStates().length, 0, 'hidden default runs zero crew ticks');
+    const stats = layer.stats();
+    assert.equal(stats.visibleFacilities, 0, 'hidden -> zero visible facilities');
+    assert.equal(stats.visibleCrews, 0, 'hidden -> zero visible crews');
+    assert.equal(stats.visibleWorkOrders, 0, 'hidden -> zero visible WOs');
+    assert.equal(stats.facilities, 4, 'nodes stay mounted');
+    assert.equal(stats.crews, 3, 'crews stay mounted');
+
+    // First real show is what arms the (idle) road-graph fetch.
+    layer.setActive(true);
+    assert.ok(idleCalls >= 1, 'first successful show schedules the graph');
+
+    // Toggle off before the idle fires: the pending fetch is cancelled.
+    layer.setActive(false);
+    assert.ok(cancelCalls >= 1, 'hide cancels the pending idle graph fetch');
+    assert.equal(layer.el.hidden, true, 'layer hidden again');
+  } finally {
+    layer?.dispose();
+    if (savedRic === undefined) delete globalThis.requestIdleCallback;
+    else globalThis.requestIdleCallback = savedRic;
+    if (savedCancel === undefined) delete globalThis.cancelIdleCallback;
+    else globalThis.cancelIdleCallback = savedCancel;
+  }
+});
+
+test('twin ops layer source: graph schedule lives only after the first show', () => {
+  const src = readFileSync(new URL('../src/ring2/ops/twin-layer.js', import.meta.url), 'utf8');
+  const calls = src.match(/scheduleRoadGraphIdle\(\);/g) ?? [];
+  assert.equal(calls.length, 1, 'exactly one schedule call site');
+  const showAt = src.indexOf('function showOps()');
+  const callAt = src.indexOf('scheduleRoadGraphIdle();', showAt);
+  assert.ok(showAt > 0 && callAt > showAt, 'schedule sits inside showOps (first show)');
+  assert.ok(callAt < src.indexOf('// ---- facility markers', showAt),
+    'no schedule call at construction time');
+  const loadAt = src.indexOf('function loadRoadGraphIdle()');
+  assert.match(src.slice(loadAt, loadAt + 500), /!layerShown \|\| !opsActive\(\)/,
+    'load guards actual visibility');
+  const hideAt = src.indexOf('function hideOps()');
+  assert.match(src.slice(hideAt, hideAt + 600), /cancelIdleCallback\(roadGraphHandle\)/,
+    'hide cancels a pending idle graph fetch');
+  assert.match(src.slice(hideAt, hideAt + 600), /roadGraphHandle = 0/,
+    'hide clears the pending handle');
+  const refreshAt = src.indexOf('function refreshCrews(');
+  assert.match(src.slice(refreshAt, refreshAt + 400), /!opsActive\(\) \|\| !layerShown/,
+    'crew ticks guard actual visibility');
+});
+
+test('twin ops layer: camera move hides, 220ms still re-projects and shows', async () => {
+  const { createTwinOpsLayer, OPS_SETTLE_MS } = await import('../src/ring2/ops/twin-layer.js');
+  assert.equal(OPS_SETTLE_MS, 180, 'settle deadline is 180ms');
+  const { container, camera } = twinLayerHarness();
+  const layer = createTwinOpsLayer({ container, camera, registry });
+  assert.equal(layer.setActive(true), true, 'forced on + twin mode');
+  assert.equal(layer.update(), true, 'fixed camera settles immediately');
+  assert.equal(layer.el.hidden, false);
+
+  const facility = fakeFindAll(container, (n) => n.className.includes('ops-mark--facility'))[0];
+  const before = facility.style.transform;
+  assert.match(String(before), /^translate3d\(/, 'settled facility is placed');
+
+  // Zoom/orbit: the camera pose changes.
+  camera.position.set(12, 26000, 0.03);
+  camera.lookAt(0, -10, 0);
+  camera.updateMatrixWorld();
+  assert.equal(layer.update(), false, 'moving camera -> no ops frame');
+  assert.equal(layer.el.hidden, true, 'layer hides during motion');
+  assert.equal(facility.style.transform, before, 'no projection while moving');
+  assert.equal(layer.stats().visibleFacilities, 0, 'actual-visible stats read 0');
+
+  // Still inside the 180ms window: still hidden even with a still camera.
+  assert.equal(layer.update(), false, 'settle deadline not reached');
+
+  // 220ms still -> one settled layout.
+  const realNow = Date.now;
+  const base = realNow();
+  try {
+    Date.now = () => base + 220;
+    assert.equal(layer.update(), true, 'settled frame resumes');
+    assert.equal(layer.el.hidden, false, 'layer shows after settle');
+    assert.match(String(facility.style.transform), /^translate3d\(/,
+      'settled projection lands');
+    assert.notEqual(facility.style.transform, before, 'new pose, new layout');
+    assert.equal(layer.stats().visibleFacilities, 4, 'four facilities visible');
+    assert.equal(layer.stats().visibleCrews, 3, 'three crews visible');
+  } finally {
+    Date.now = realNow;
+  }
+
+  layer.dispose();
+});
+
+test('twin ops layer: damping residue below a sub-pixel does not re-arm the settle', async () => {
+  const {
+    createTwinOpsLayer, cameraScreenDeltaPx, snapshotCamera, OPS_STILL_PX,
+  } = await import('../src/ring2/ops/twin-layer.js');
+  const { container, camera } = twinLayerHarness();
+  const layer = createTwinOpsLayer({ container, camera, registry });
+  assert.equal(layer.setActive(true), true, 'forced on + twin mode');
+  assert.equal(layer.update(), true, 'fixed camera settles immediately');
+
+  // OrbitControls damping decays asymptotically: a released drag keeps
+  // nudging the camera by millimetres for many seconds. Measured in pixels,
+  // that tail is invisible and must not keep the gate armed.
+  const snap = snapshotCamera(camera);
+  camera.position.x += 0.3; // ~0.016 px at 26 km
+  camera.updateMatrixWorld();
+  const tailPx = cameraScreenDeltaPx(snap, camera, 1440, 900);
+  assert.ok(tailPx < OPS_STILL_PX, `damping tail ${tailPx}px stays sub-pixel`);
+  assert.equal(layer.update(), true, 'residue does not hide a settled layer');
+  assert.equal(layer.el.hidden, false);
+
+  // Any visible move still re-arms the gate on the first frame.
+  const snap2 = snapshotCamera(camera);
+  camera.position.x += 200; // ~10 px at 26 km
+  camera.updateMatrixWorld();
+  assert.ok(cameraScreenDeltaPx(snap2, camera, 1440, 900) > OPS_STILL_PX, 'visible move is measured');
+  assert.equal(layer.update(), false, 'visible move hides');
+  assert.equal(layer.stats().visibleFacilities, 0);
+
+  layer.dispose();
+});
+
+test('twin ops layer: twin-mode callback gates a forced-on layer (mix < 50 hides)', async () => {
+  const { createTwinOpsLayer } = await import('../src/ring2/ops/twin-layer.js');
+  const { container, camera } = twinLayerHarness();
+  let twinMode = false;
+  const layer = createTwinOpsLayer({ container, camera, registry, isActive: () => twinMode });
+
+  assert.equal(layer.setActive(true), false, 'satellite mix rejects the force');
+  assert.equal(layer.update(), false);
+  assert.equal(layer.el.hidden, true, 'no markers on the satellite photo');
+  assert.equal(layer.stats().visibleFacilities, 0);
+
+  twinMode = true; // mix >= 50
+  assert.equal(layer.update(), true, 'twin mode shows the forced layer');
+  assert.equal(layer.el.hidden, false);
+  assert.equal(layer.stats().visibleFacilities, 4);
+
+  twinMode = false; // back to mix 0
+  assert.equal(layer.update(), false, 'leaving twin mode hides again');
+  assert.equal(layer.el.hidden, true);
+  assert.equal(layer.stats().visibleCrews, 0);
+
+  layer.dispose();
+});
+
+test('twin ops layer: forced-on shows at country parent zoom (no twin zoom gate)', async () => {
+  const { createTwinOpsLayer } = await import('../src/ring2/ops/twin-layer.js');
+  const { container, camera } = twinLayerHarness();
+  const saved = globalThis.window;
+  globalThis.window = {
+    parent: { __mapProbe: { mapZoom: 5.1 } },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  try {
+    const layer = createTwinOpsLayer({ container, camera, registry });
+    assert.equal(layer.setActive(true), true, 'force wins at any parent zoom');
+    assert.equal(layer.update(), true, 'fixed camera + twin mode -> evaluable');
+    assert.equal(layer.el.hidden, false);
+    assert.equal(layer.stats().visibleFacilities, 4);
+    layer.dispose();
+  } finally {
+    if (saved === undefined) delete globalThis.window;
+    else globalThis.window = saved;
+  }
+});
+
+test('twin + map markers render the short glyph, full name in title/aria', async () => {
+  const { createTwinOpsLayer } = await import('../src/ring2/ops/twin-layer.js');
+  const { container, camera } = twinLayerHarness();
+  const layer = createTwinOpsLayer({ container, camera, registry });
+  layer.setActive(true);
+  layer.update();
+
+  const expected = { compressor: 'C', valve: 'V', terminal: 'T' };
+  const marks = fakeFindAll(container,
+    (n) => n.className.includes('ops-mark--facility'));
+  assert.equal(marks.length, 4);
+  for (const mark of marks) {
+    const sig = OPS_MARKER_TYPES[mark.dataset.type];
+    const glyph = fakeFind(mark, (n) => n.className === 'ops-mark__glyph');
+    assert.equal(glyph.textContent, expected[mark.dataset.type], `${mark.dataset.type}: short glyph`);
+    assert.ok(mark.title.startsWith(`${sig.label} · `),
+      `${mark.dataset.type}: full type in title`);
+    assert.match(mark.getAttribute('aria-label'), new RegExp(sig.label),
+      `${mark.dataset.type}: full type in aria`);
+  }
+  layer.dispose();
+});
+
+test('OPS drawer MARKER KEY: swatch + short glyph + full type + placed count', async () => {
+  const { mountOpsPanel } = await import('../src/ring2/ops/ops-panel.js');
+  const root = new FakeEl('div');
+  const panel = mountOpsPanel(root, { registry });
+
+  const key = fakeFind(root, (n) => n.getAttribute?.('data-testid') === 'ops-marker-key');
+  assert.ok(key, 'MARKER KEY block exists');
+  assert.equal(fakeFind(key, (n) => n.className === 'ops-marker-key__head').textContent, 'MARKER KEY');
+
+  const rows = fakeFindAll(key, (n) => n.className.startsWith('ops-marker-key__row'));
+  const text = rows.map((row) => fakeFindAll(row, () => true).map((n) => n.textContent).join('|'));
+  const byType = {};
+  for (const row of rows) {
+    const glyph = fakeFind(row, (n) => n.className === 'ops-marker-key__glyph');
+    if (glyph) byType[row.dataset.type] = glyph.textContent;
+  }
+  assert.deepEqual(byType, { compressor: 'C', valve: 'V', terminal: 'T' });
+  assert.ok(text.some((t) => /COMPRESSOR\|×1/.test(t)), `compressor row: ${text}`);
+  assert.ok(text.some((t) => /VALVE\|×2/.test(t)), `valve row: ${text}`);
+  assert.ok(text.some((t) => /TERMINAL\|×1/.test(t)), `terminal row: ${text}`);
+  assert.ok(text.some((t) => /CREW · MODELLED\|×3/.test(t)), `crew row: ${text}`);
+  assert.ok(text.some((t) => /RED = MODELED INCIDENT \(SIM\)/.test(t)), `incident row: ${text}`);
+
+  panel.dispose();
 });
 
 /* ---------------- purity ---------------- */

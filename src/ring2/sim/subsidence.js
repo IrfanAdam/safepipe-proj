@@ -33,6 +33,30 @@ export const FIELD_PROVENANCE = Object.freeze({
   note: 'Not a survey measurement. Scenario geometry is synthetic; ground sampling only weights relief.',
 });
 
+/** Anchored variant: same honesty contract, asset-anchored geometry. */
+export const FIELD_PROVENANCE_ANCHORED = Object.freeze({
+  ...FIELD_PROVENANCE,
+  label: 'MODELED · ASSET-ANCHORED',
+  method: 'seeded procedural drawdown with asset-anchored bowls (random background bowls suppressed)',
+  note: 'Not a survey measurement. Anchor points are registry assets; modelled depths are scenario output.',
+  anchored: true,
+});
+
+const MAX_ANCHORS = 8;
+
+/** Normalize anchor records/points into deterministic centres. */
+export function normalizeAnchors(anchors = []) {
+  const out = [];
+  for (const a of Array.isArray(anchors) ? anchors : []) {
+    const x = Number(a?.x);
+    const z = Number(a?.z);
+    if (!Number.isFinite(x) || !Number.isFinite(z)) continue;
+    out.push({ key: typeof a.key === 'string' ? a.key : `${x},${z}`, x, z });
+  }
+  out.sort((a, b) => a.key.localeCompare(b.key) || a.x - b.x || a.z - b.z);
+  return out.slice(0, MAX_ANCHORS);
+}
+
 const round6 = (v) => Math.round(v * 1e6) / 1e6;
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const smooth = (t) => t * t * (3 - 2 * t);
@@ -81,9 +105,12 @@ export function buildSubsidenceField({
   nx = DEFAULT_GRID.nx,
   nz = DEFAULT_GRID.nz,
   baseHeight = null,
+  anchors = null,
 } = {}) {
   const p = resolvePreset(preset);
   const desc = seedDescriptor(seed);
+  const anchorList = normalizeAnchors(anchors);
+  const anchored = anchorList.length > 0;
   const b = {
     minX: Number(bounds.minX),
     maxX: Number(bounds.maxX),
@@ -120,7 +147,13 @@ export function buildSubsidenceField({
   }
   const relief = baseOK > 0 && baseMax - baseMin > 1e-6 ? baseMax - baseMin : 0;
 
-  const bowlCount = p.bowls[0] + Math.floor(rand() * (p.bowls[1] - p.bowls[0] + 1));
+  // Anchored mode SUPPRESSES random background bowls: the owner complaint was
+  // that the heat red blob sat kilometres from the terminal while the incident
+  // rings sat on real assets. With anchors, the modeled maxima must coincide
+  // with those assets. No-anchor mode keeps the original stream byte-identical.
+  const bowlCount = anchored
+    ? 0
+    : p.bowls[0] + Math.floor(rand() * (p.bowls[1] - p.bowls[0] + 1));
   const bowls = [];
   for (let i = 0; i < bowlCount; i++) {
     bowls.push({
@@ -130,6 +163,14 @@ export function buildSubsidenceField({
       spread: p.spreadM[0] + rand() * (p.spreadM[1] - p.spreadM[0]),
     });
   }
+  const anchorBowls = anchored
+    ? anchorList.map((a) => {
+      const r = mulberry32(hashSeed(`${desc.input}|${p.name}|anchor|v1|${a.key}`));
+      const amp = p.anchorAmplitude[0] + r() * (p.anchorAmplitude[1] - p.anchorAmplitude[0]);
+      const spread = p.anchorSpreadM[0] + r() * (p.anchorSpreadM[1] - p.anchorSpreadM[0]);
+      return { key: a.key, cx: a.x, cz: a.z, amp, spread };
+    })
+    : [];
   const noiseA = valueNoise(rand, 7);
   const noiseB = valueNoise(rand, 19);
   const midX = (b.minX + b.maxX) / 2;
@@ -151,6 +192,11 @@ export function buildSubsidenceField({
         const dz = z - o.cz;
         bowl += o.amp * Math.exp(-((dx * dx + dz * dz) / (o.spread * o.spread)));
       }
+      for (const o of anchorBowls) {
+        const dx = x - o.cx;
+        const dz = z - o.cz;
+        bowl += o.amp * Math.exp(-((dx * dx + dz * dz) / (o.spread * o.spread)));
+      }
       // Low ground (relative to the sampled base relief) settles more; a flat
       // or absent base leaves the weight at 1 — the field stays procedural.
       const low = relief > 0 ? (baseMax - baseAt[i]) / relief : 0.5;
@@ -166,7 +212,7 @@ export function buildSubsidenceField({
     }
   }
 
-  return {
+  const baseField = {
     kind: 'subsidence',
     provenance: FIELD_PROVENANCE,
     seed: desc,
@@ -179,6 +225,19 @@ export function buildSubsidenceField({
       mean: round6(sum / samples.length),
     }),
     samples,
+  };
+  if (!anchored) return baseField;
+  return {
+    ...baseField,
+    anchored: true,
+    provenance: FIELD_PROVENANCE_ANCHORED,
+    anchors: Object.freeze(anchorBowls.map((a) => Object.freeze({
+      key: a.key,
+      x: round6(a.cx),
+      z: round6(a.cz),
+      ampM: round6(a.amp),
+      spreadM: round6(a.spread),
+    }))),
   };
 }
 

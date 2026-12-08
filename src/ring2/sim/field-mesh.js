@@ -41,6 +41,7 @@ import * as THREE from 'three';
 import { VEX, EXTENT_M } from '../site.js';
 import { DRAPE_LIFTS } from '../drape.js';
 import { FIELD_PROVENANCE, fieldDigest } from './subsidence.js';
+import { SIM_INCIDENT_THRESHOLDS } from './incidents.js';
 
 /** Drape height (m): above ring/rim linework, below label sprites. */
 export const FIELD_MESH_LIFT_M = DRAPE_LIFTS.MASK + 3;
@@ -59,10 +60,12 @@ const LAYER_NAME = 'ring2-sim-field-layer';
 const COLOR_TOKENS = Object.freeze({
   warm: '--ops-amber-watch',
   hot: '--ops-red-critical',
+  pale: '--ops-pale',
 });
 const COLOR_FALLBACK = Object.freeze({
   '--ops-amber-watch': 0xf0a232,
   '--ops-red-critical': 0xe31919,
+  '--ops-pale': 0xffc86a,
 });
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
@@ -91,10 +94,11 @@ function tokenHex(name, root) {
 }
 
 /** Draw call palette; override with numeric colours from the caller. */
-export function fieldMeshPalette({ warm = null, hot = null, root = null } = {}) {
+export function fieldMeshPalette({ warm = null, hot = null, pale = null, root = null } = {}) {
   return Object.freeze({
     warm: warm ?? tokenHex(COLOR_TOKENS.warm, root),
     hot: hot ?? tokenHex(COLOR_TOKENS.hot, root),
+    pale: pale ?? tokenHex(COLOR_TOKENS.pale, root),
   });
 }
 
@@ -194,7 +198,7 @@ export function contourSegments(field, levels) {
 /** Depth at grid node (ix, iz), shared by surface + contour builders. */
 const depthAt = (field, ix, iz) => field.samples[iz * field.bounds.nx + ix];
 
-function buildSurface(field, { palette, maxDepth, lift, relief, stride, heightAt }) {
+function buildSurface(field, { palette, lift, relief, stride, heightAt }) {
   const { nx, nz } = field.bounds;
   const cols = Math.floor((nx - 1) / stride) + 1;
   const rows = Math.floor((nz - 1) / stride) + 1;
@@ -202,6 +206,7 @@ function buildSurface(field, { palette, maxDepth, lift, relief, stride, heightAt
   const col = new Float32Array(cols * rows * 4);
   const warm = new THREE.Color(palette.warm);
   const hot = new THREE.Color(palette.hot);
+  const criticalM = SIM_INCIDENT_THRESHOLDS.criticalM;
   const c = new THREE.Color();
   for (let r = 0; r < rows; r++) {
     const iz = Math.min(nz - 1, r * stride);
@@ -211,19 +216,20 @@ function buildSurface(field, { palette, maxDepth, lift, relief, stride, heightAt
       const x = field.bounds.minX + ((field.bounds.maxX - field.bounds.minX) * ix) / (nx - 1);
       const z = field.bounds.minZ + ((field.bounds.maxZ - field.bounds.minZ) * iz) / (nz - 1);
       const d = depthAt(field, ix, iz);
-      const t = maxDepth > 0 ? clamp01(d / maxDepth) : 0;
+      /* ABSOLUTE threshold ramp (owner rule): amber below 0.50 m, red ONLY at
+       * or above 0.50 m, saturating there. The old per-field max made steady
+       * (0.14 m peak) paint fully red while the legend promised red = critical. */
+      const t = clamp01(d / criticalM);
       const fade = edgeFade(x, z, field.bounds);
       pos[i * 3] = x;
       pos[i * 3 + 1] = groundY(heightAt, x, z) + lift - d * relief;
       pos[i * 3 + 2] = z;
-      c.copy(warm).lerp(hot, smooth(t));
+      c.copy(d >= criticalM ? hot : warm);
       col[i * 4] = c.r;
       col[i * 4 + 1] = c.g;
       col[i * 4 + 2] = c.b;
-      /* Depth-weighted only: no flat wash. The field is ~0 over most of the
-       * extent, and a constant floor tinted the whole site amber (audit:
-       * "washed amber/sepia"). Zero modelled depth must stay invisible so the
-       * approved land palette is untouched; the cores carry the tint. */
+      /* Depth-weighted only: no flat wash. Zero modelled depth stays invisible
+       * so the approved land palette is untouched; the cores carry the tint. */
       col[i * 4 + 3] = 0.42 * smooth(t) * fade;
     }
   }
@@ -310,7 +316,7 @@ function buildContourLines(field, levels, { palette, lift, relief, majorEvery, h
   };
   return [
     mk(minor, minorFade, palette.warm, 0.55, 'sim-field-contour-minor'),
-    mk(major, majorFade, palette.hot, 0.9, 'sim-field-contour-major'),
+    mk(major, majorFade, palette.pale ?? palette.warm, 0.9, 'sim-field-contour-major'),
   ].filter(Boolean);
 }
 
@@ -344,7 +350,7 @@ export function buildSubsidenceFieldMesh(field, {
 
   const group = new THREE.Group();
   group.name = LAYER_NAME;
-  group.add(buildSurface(field, { palette: pal, maxDepth, lift, relief, stride: qStride, heightAt }));
+  group.add(buildSurface(field, { palette: pal, lift, relief, stride: qStride, heightAt }));
   for (const line of buildContourLines(field, lv, { palette: pal, lift, relief, majorEvery, heightAt })) {
     group.add(line);
   }
@@ -360,10 +366,11 @@ export function buildSubsidenceFieldMesh(field, {
 
   group.userData = {
     kind: 'subsidence-field-mesh',
-    label: FIELD_MESH_LABEL,
-    provenance: FIELD_PROVENANCE,
+    label: field.anchored ? (field.provenance?.label ?? FIELD_MESH_LABEL) : FIELD_MESH_LABEL,
+    provenance: field.provenance ?? FIELD_PROVENANCE,
     modeled: true,
     survey: false,
+    anchored: !!field.anchored,
     fieldDigest: fieldDigest(field),
     seed: field.seed?.hex ?? null,
     preset: field.preset?.name ?? null,

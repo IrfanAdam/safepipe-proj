@@ -22,6 +22,8 @@ export const SIM_PRESETS = Object.freeze({
     amplitude: [0.04, 0.12],
     spreadM: [2200, 4200],
     noise: 0.012,
+    anchorAmplitude: [0.04, 0.08],
+    anchorSpreadM: [700, 1200],
   }),
   drawdown: Object.freeze({
     name: 'drawdown',
@@ -33,6 +35,8 @@ export const SIM_PRESETS = Object.freeze({
     amplitude: [0.9, 2.2],
     spreadM: [550, 1500],
     noise: 0.045,
+    anchorAmplitude: [0.58, 0.92],
+    anchorSpreadM: [380, 680],
   }),
   surge: Object.freeze({
     name: 'surge',
@@ -44,6 +48,8 @@ export const SIM_PRESETS = Object.freeze({
     amplitude: [0.25, 0.65],
     spreadM: [1300, 2600],
     noise: 0.09,
+    anchorAmplitude: [0.36, 0.58],
+    anchorSpreadM: [520, 900],
   }),
 });
 

@@ -64,7 +64,8 @@
 
 .ops-mark__glyph {
   opacity: 0.9;
-  font-size: 6px;
+  font-size: 9px;
+  font-weight: 600;
   letter-spacing: 0.04em;
   text-shadow: 0 0 2px var(--ops-bg);
 }
@@ -301,6 +302,96 @@
   flex-direction: column;
   gap: 6px;
   min-height: 0;
+}
+
+/* ---------- MARKER KEY (drawer) ----------
+ * Compact legend: hatch swatch + short glyph + full type + placed count.
+ * Colours are tokens only; the amber/red ink is reserved for state. */
+
+.ops-marker-key {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 6px;
+  border: 1px solid var(--ops-border);
+  background: var(--ops-panel);
+}
+
+.ops-marker-key__head {
+  font-size: 8px;
+  letter-spacing: 0.14em;
+  color: var(--ops-dim);
+}
+
+.ops-marker-key__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+}
+
+.ops-marker-key__swatch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  border: 1px solid var(--ops-edge-solid);
+  border-radius: var(--mark-shape, 2px);
+  background-color: var(--ops-panel-deep);
+  background-image: repeating-linear-gradient(
+    var(--hatch-angle, 45deg),
+    transparent 0 var(--hatch-gap, 4px),
+    var(--ops-edge-dim) var(--hatch-gap, 4px) calc(var(--hatch-gap, 4px) + 1px)
+  );
+}
+
+.ops-marker-key__glyph {
+  font-size: 8px;
+  font-weight: 600;
+  color: var(--ops-ink);
+  text-shadow: 0 0 2px var(--ops-bg);
+}
+
+.ops-marker-key__swatch--crew {
+  width: 8px;
+  height: 8px;
+  margin: 0 4px;
+  border: 0;
+  border-radius: 50%;
+  background-image: none;
+  background-color: var(--ops-pale);
+  box-shadow: 0 0 0 2px var(--ops-panel-deep), 0 0 0 3px var(--ops-amber-glow);
+}
+
+.ops-marker-key__swatch--incident {
+  width: 8px;
+  height: 8px;
+  margin: 0 4px;
+  border: 0;
+  border-radius: 1px;
+  background-image: none;
+  background-color: var(--ops-red-critical);
+}
+
+.ops-marker-key__label {
+  flex: 1 1 auto;
+  color: var(--ops-ink);
+}
+
+.ops-marker-key__row--incident .ops-marker-key__label {
+  color: var(--ops-red-critical);
+  font-size: 8px;
+  letter-spacing: 0.06em;
+}
+
+.ops-marker-key__count {
+  flex: 0 0 auto;
+  color: var(--ops-dim);
+  font-variant-numeric: tabular-nums;
 }
 
 .ops-wo-list,
@@ -545,6 +636,95 @@ body.twin-open .ops-map-layer {
 .ops-map-crew[data-stale="true"] .ops-map-crew__dot {
   background: var(--ops-red-critical);
   box-shadow: 0 0 0 1.5px var(--ops-panel-deep), 0 0 0 2.5px var(--ops-red-critical);
+}
+
+/* ---------- map hotspot legend (inside the map ops layer) ---------- */
+
+.ops-map-legend {
+  position: absolute;
+  left: var(--ops-inset);
+  bottom: var(--ops-inset);
+  z-index: 3;
+  width: 168px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 6px;
+  background: var(--ops-map-panel);
+  border: 1px solid var(--ops-line);
+  color: var(--ops-map-ink);
+  font-family: var(--ops-font-mono);
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  /* Never steals a pan/zoom gesture. */
+  pointer-events: none;
+}
+
+.ops-map-legend__head {
+  font-size: 7px;
+  letter-spacing: 0.14em;
+  color: var(--ops-map-track);
+}
+
+.ops-map-legend__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ops-map-legend__swatch {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  border: 1px solid var(--ops-edge-solid);
+  border-radius: var(--mark-shape, 2px);
+  background-color: var(--ops-panel-deep);
+  background-image: repeating-linear-gradient(
+    var(--hatch-angle, 45deg),
+    transparent 0 var(--hatch-gap, 4px),
+    var(--ops-edge-dim) var(--hatch-gap, 4px) calc(var(--hatch-gap, 4px) + 1px)
+  );
+}
+
+.ops-map-legend__swatch--crew {
+  width: 7px;
+  height: 7px;
+  margin: 0 3px;
+  border: 0;
+  border-radius: 50%;
+  background-image: none;
+  background-color: var(--ops-pale);
+  box-shadow: 0 0 0 1px var(--ops-panel-deep), 0 0 0 2px var(--ops-edge-dim);
+}
+
+.ops-map-legend__swatch--wo {
+  border: 0;
+  background-image: none;
+  background-color: transparent;
+  color: var(--ops-amber-watch);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.ops-map-legend__glyph {
+  font-size: 7px;
+  font-weight: 600;
+  color: var(--ops-ink);
+  text-shadow: 0 0 2px var(--ops-bg);
+}
+
+.ops-map-legend__label {
+  flex: 1 1 auto;
+}
+
+.ops-map-legend__note {
+  margin-top: 2px;
+  font-size: 7px;
+  line-height: 1.35;
+  color: var(--ops-map-track);
 }
 
 .ops-map-readout {

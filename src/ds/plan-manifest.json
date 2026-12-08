@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-08T11:23:46.434Z",
+  "generated": "2026-12-08T19:41:45.696Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -22,8 +22,17 @@
   ],
   "commits": [
     {
-      "sha": "65ead56",
-      "full": "65ead56c1c31dca79a1ed32c80509c999bb42b8d",
+      "sha": "6831a0c",
+      "full": "6831a0cccae0bf5bbc58704ced984e6598551a8b",
+      "date": "2026-12-09",
+      "time": "00:42",
+      "subject": "feat(ops): settle-gated ops + asset-anchored sim incidents [plan:2026-10-13_233337-ops3d-twin-work.md#phase-05]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-05"
+    },
+    {
+      "sha": "6ef9b31",
+      "full": "6ef9b3153c4399f5f46f3d57b2fecbe78927a02c",
       "date": "2026-12-08",
       "time": "16:53",
       "subject": "fix(ops): expand drawer panel on first open [plan:2026-10-13_233337-ops3d-twin-work.md#phase-05]",
@@ -7742,6 +7751,24 @@
       "subject": "safepipe v0 boilerplate: web-first Vite shell, ontology stub, DS tokens, twin placeholder",
       "plan": "2026-10-05_150017-safepipe-prototype-screens.md",
       "anchor": null
+    },
+    {
+      "sha": "f4e6438",
+      "full": "f4e6438e2fa0cb00ca90b1df6d2c7d44725b9c3b",
+      "date": "2026-12-09",
+      "time": "00:42",
+      "subject": "feat(ops): settle-gated ops + asset-anchored sim incidents [plan:2026-10-13_233337-ops3d-twin-work.md#phase-05]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-05"
+    },
+    {
+      "sha": "65ead56",
+      "full": "65ead56c1c31dca79a1ed32c80509c999bb42b8d",
+      "date": "2026-12-08",
+      "time": "16:53",
+      "subject": "fix(ops): expand drawer panel on first open [plan:2026-10-13_233337-ops3d-twin-work.md#phase-05]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-05"
     },
     {
       "sha": "d58e865",
