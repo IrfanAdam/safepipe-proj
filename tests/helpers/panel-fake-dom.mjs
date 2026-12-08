@@ -77,6 +77,15 @@ export class FakeEl {
     (this._listeners.click ?? []).forEach((fn) => fn());
     return this;
   }
+  querySelector(sel) {
+    const cls = String(sel).replace(/^\./, '');
+    return find(this, (n) => n !== this
+      && typeof n.className === 'string'
+      && n.className.split(/\s+/).includes(cls));
+  }
+  getBoundingClientRect() {
+    return { left: 0, top: 0, right: 1440, bottom: 900, width: 1440, height: 900 };
+  }
   focus() { globalThis.document.activeElement = this; }
   blur() { if (globalThis.document.activeElement === this) globalThis.document.activeElement = null; }
   contains(node) {

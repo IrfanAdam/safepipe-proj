@@ -21,6 +21,34 @@ import { buildOverlays } from './hud-overlays.js';
 /* v1 parity (src/ops3d/hud.js): numeric level shortcut names. */
 const LEVEL_NUM = { 1: 'network', 2: 'segment', 3: 'asset' };
 
+/* Right drawer rail: [key, short tab label, full title, header selector].
+ * The header selectors are how a mounted panel gets its close × injected. */
+const DRAWER_TABS = [
+  ['ops', 'WO', 'OPS · WORK ORDERS', '.ops-panel__head'],
+  ['approval', 'APR', 'WORK ORDERS · APPROVAL', '.ops-hud__ops-head'],
+  ['sim', 'SIM', 'SIMULATION', '.ring2-sim__head'],
+];
+
+/* Tiny class walker: the test DOM mirrors the browser enough for traversal
+ * but does not always implement querySelector, so prefer it when present. */
+function findByClass(root, cls) {
+  if (!root) return null;
+  if (typeof root.querySelector === 'function') {
+    try {
+      const hit = root.querySelector(`.${cls}`);
+      if (hit) return hit;
+    } catch { /* fall through to the walk */ }
+  }
+  const has = (n) => typeof n?.className === 'string'
+    && n.className.split(/\s+/).includes(cls);
+  if (has(root)) return root;
+  for (const child of root.children ?? []) {
+    const hit = findByClass(child, cls);
+    if (hit) return hit;
+  }
+  return null;
+}
+
 const isFormTarget = (e) =>
   !!(e && e.target && e.target.tagName && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName));
 
@@ -40,16 +68,83 @@ export function buildRingHud(container, cbs = {}) {
   // Lane B's buildOverlays(root) ignores the extra arg until then.
   const overlays = buildOverlays(root, { container, onLevel, onMute, getMuted });
 
-  /* Bottom-right column: the three docked overlays (OPS · WORK ORDERS,
-   * WORK ORDERS · APPROVAL, SIMULATION) are mounted into ONE absolute
-   * out-of-flow child so they stack above the SAT/TWIN mix slider instead of
-   * each floating at its own top/right. Consumers (main.js) mount into
-   * els.bottomStack; the stack itself never takes pointer input, only its
-   * children do. */
-  const bottomStack = document.createElement('div');
-  bottomStack.className = 'ops-hud__bottomstack';
-  bottomStack.setAttribute('data-testid', 'ops-bottomstack');
-  root.appendChild(bottomStack);
+  /* Right-edge drawer: ONE host for the three docked overlays (OPS · WORK
+   * ORDERS, WORK ORDERS · APPROVAL, SIMULATION) plus a vertical tab rail.
+   * Only one panel is shown at a time — host[data-open=<key>] reveals the
+   * matching child; the rail tab toggles it (clicking the active tab closes)
+   * and every panel header carries its own close ×. Consumers (main.js) mount
+   * their panels into els.drawer, then call drawer.attach(key, panelEl) so the
+   * panel gets its drawer class, data key and close button. The host itself
+   * never takes pointer input, only the rail and an open panel do. */
+  const drawer = document.createElement('div');
+  drawer.className = 'ops-hud__drawer';
+  drawer.setAttribute('data-testid', 'drawer');
+  drawer.dataset.open = '';
+  root.appendChild(drawer);
+
+  const drawerRail = document.createElement('div');
+  drawerRail.className = 'ops-hud__drawer-rail';
+  drawerRail.setAttribute('role', 'group');
+  drawerRail.setAttribute('aria-label', 'Dock overlays');
+  root.appendChild(drawerRail);
+
+  const drawerTabs = {};
+  let drawerOpen = null;
+  const setDrawerOpen = (name) => {
+    const next = name && drawerTabs[name] ? name : null;
+    drawerOpen = next;
+    drawer.dataset.open = next ?? '';
+    for (const [key, tab] of Object.entries(drawerTabs)) {
+      const active = key === next;
+      tab.classList.toggle('ops-hud__drawer-tab--active', active);
+      tab.setAttribute('aria-expanded', active ? 'true' : 'false');
+    }
+  };
+  const toggleDrawer = (name) => setDrawerOpen(drawerOpen === name ? null : name);
+
+  for (const [key, short, title] of DRAWER_TABS) {
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.className = 'ops-hud__drawer-tab';
+    tab.textContent = short;
+    tab.setAttribute('data-testid', `drawer-tab-${key}`);
+    tab.setAttribute('aria-label', `Toggle ${title} drawer`);
+    tab.setAttribute('aria-expanded', 'false');
+    tab.title = title;
+    tab.addEventListener('click', () => toggleDrawer(key));
+    drawerRail.appendChild(tab);
+    drawerTabs[key] = tab;
+  }
+
+  const attached = new WeakSet();
+  const attachDrawerPanel = (name, node) => {
+    const spec = DRAWER_TABS.find(([key]) => key === name);
+    if (!spec || !node) return null;
+    const [, , title, headSelector] = spec;
+    node.classList.add('ops-hud__drawer-panel');
+    node.dataset.drawer = name;
+    const owner = node.parentElement ?? node.parent ?? null;
+    if (owner !== drawer) drawer.appendChild(node);
+    if (!attached.has(node)) {
+      attached.add(node);
+      const head = findByClass(node, headSelector.slice(1));
+      if (head) {
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'ops-hud__drawer-close';
+        close.textContent = '×';
+        close.setAttribute('data-testid', 'drawer-close');
+        close.setAttribute('aria-label', `Close ${title} drawer`);
+        close.addEventListener('click', () => {
+          setDrawerOpen(null);
+          const tab = drawerTabs[name];
+          if (tab && typeof tab.focus === 'function') tab.focus();
+        });
+        head.appendChild(close);
+      }
+    }
+    return node;
+  };
 
   // Live clock (v1 parity): 1s tick refreshing the furniture clock node.
   const clockTick = () => {
@@ -84,7 +179,19 @@ export function buildRingHud(container, cbs = {}) {
   window.addEventListener('keydown', onLevelKey);
 
   return {
-    els: { ...furniture.els, ...overlays.els, bottomStack },
+    els: { ...furniture.els, ...overlays.els, drawer, drawerRail, drawerTabs },
+    /* Drawer API: main.js mounts each panel into els.drawer then attaches it
+     * here so the panel is de-floated, keyed and given a close ×. */
+    drawer: {
+      el: drawer,
+      rail: drawerRail,
+      tabs: drawerTabs,
+      attach: attachDrawerPanel,
+      open: setDrawerOpen,
+      close: () => setDrawerOpen(null),
+      toggle: toggleDrawer,
+      isOpen: () => drawerOpen,
+    },
     closePopovers: overlays.closePopovers,
     dispose() {
       clearInterval(clockTimer);

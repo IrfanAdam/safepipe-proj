@@ -671,100 +671,152 @@
   pointer-events: auto;
 }
 
-/* ---- Bottom-right docked overlay stack ---------------------------------
- * ONE out-of-flow column for OPS · WORK ORDERS, WORK ORDERS · APPROVAL and
- * SIMULATION, anchored above the SAT/TWIN mix bar (its top edge is 102px off
- * the viewport bottom). Each panel used to float at its own top/right, so
- * expanding one could cover another; inside this stack they share a single
- * right edge and a single bottom edge, in a fixed reading order (OPS →
- * APPROVAL → SIMULATION), and grow UPWARD from the mix bar.
- * The column itself is click-through (scene drags pass between panels);
- * every child gets pointer input back. Collapsed defaults stay header-only,
- * so the resting state is three compact rows stacked bottom-right. */
-.ops-hud__bottomstack {
+/* ---- Right-edge drawer + tab rail --------------------------------------
+ * ONE host for OPS · WORK ORDERS, WORK ORDERS · APPROVAL and SIMULATION.
+ * The host spans the right edge above the SAT/TWIN mix bar (top edge 102px
+ * off the viewport bottom) so an open panel never covers the mix slider or
+ * the system cluster. Only the child matching host[data-open] is shown; the
+ * rest stay parked off the right edge (translateX(100% + 16px), opacity 0)
+ * and click-through. A vertical rail on the right edge toggles them, and
+ * every panel header owns a close ×. */
+.ops-hud__drawer {
   position: absolute;
-  right: var(--ops-inset);
+  top: 84px;
+  right: 0;
   bottom: calc(102px + var(--ops-pad-y));
-  /* The column is as wide as its widest panel (APPROVAL, 360px) so that a
-   * child's 100% resolves against the column, not its own content. */
-  width: min(360px, calc(100% - 24px));
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  align-items: flex-end;
-  gap: 6px;
-  max-height: calc(100% - 120px);
-  pointer-events: none;
+  width: min(380px, calc(100% - 24px));
   z-index: calc(var(--ops-z-hud) + 1);
+  pointer-events: none;
 }
 
-/* Neutralise each panel's own float so it cannot escape the column: the old
- * top/right/bottom offsets and fixed max-heights are replaced by flow. */
-.ops-hud__bottomstack > .ops-panel,
-.ops-hud__bottomstack > .ops-hud__ops,
-.ops-hud__bottomstack > .ring2-sim {
-  position: relative;
-  top: auto;
-  right: auto;
-  bottom: auto;
-  left: auto;
-  flex: 0 1 auto;
-  min-height: 0;
-  max-height: none;
+.ops-hud__drawer-rail {
+  position: absolute;
+  right: var(--ops-inset);
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: auto;
+  z-index: calc(var(--ops-z-hud) + 2);
+}
+
+.ops-hud__drawer-tab {
+  font: inherit;
+  font-size: var(--ops-fs-sm);
+  letter-spacing: 0.08em;
+  color: var(--ops-ink);
+  background: var(--ops-panel);
+  border: 1px solid var(--ops-border-strong);
+  width: 38px;
+  padding: 6px 0;
+  text-align: center;
+  cursor: pointer;
   pointer-events: auto;
 }
 
-/* Shipped widths, right-aligned in the column (300 / 360 / 230). The ops
- * column's old 312px left-offset existed only to clear a free-floating WO
- * panel; in the stack that would double-count, so it uses its own 360px slot. */
-.ops-hud__bottomstack > .ops-panel {
-  order: 1;
-  width: 300px;
-  max-width: 100%;
-  overflow: hidden;
+.ops-hud__drawer-tab:hover,
+.ops-hud__drawer-tab:focus-visible {
+  border-color: var(--ops-ink);
+  color: var(--ops-pale);
+  outline: none;
 }
 
-.ops-hud__bottomstack > .ops-hud__ops {
-  order: 2;
-  width: 360px;
-  max-width: 100%;
+.ops-hud__drawer-tab--active {
+  border-color: var(--ops-amber-watch);
+  color: var(--ops-pale);
 }
 
-.ops-hud__bottomstack > .ring2-sim {
-  order: 3;
-  width: 230px;
+/* Each panel drops its own float and fills the drawer. The rail hugs the
+ * right edge on top of it, so panels reserve a gutter on that side — the
+ * header close × stays clickable instead of sitting under a tab. */
+.ops-hud__drawer > .ops-hud__drawer-panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: auto;
+  bottom: auto;
+  width: 100%;
   max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+  padding-right: calc(var(--ops-pad-x) + 42px);
+  transform: translateX(calc(100% + 16px));
+  opacity: 0;
+  pointer-events: none;
+  z-index: 0;
+  transition: transform 180ms ease, opacity 140ms ease;
 }
 
-/* Each panel keeps its own scroller and collapse: when several are expanded
- * at once the column compresses them (never overflows the viewport top or
- * the mix bar) and the inner lists scroll instead of spilling over a
- * neighbour or being clipped mid-row. */
-.ops-hud__bottomstack .ops-panel__body {
+.ops-hud__drawer[data-open="ops"] > .ops-hud__drawer-panel[data-drawer="ops"],
+.ops-hud__drawer[data-open="approval"] > .ops-hud__drawer-panel[data-drawer="approval"],
+.ops-hud__drawer[data-open="sim"] > .ops-hud__drawer-panel[data-drawer="sim"] {
+  transform: none;
+  opacity: 1;
+  pointer-events: auto;
+  z-index: 2;
+}
+
+/* History open: the 30-day card docks bottom-right (hud-time.css) in the
+ * same band the drawer grows from. Lift the drawer host above it — 134px
+ * card height + 8px gap — so an open panel never overlaps the timeline. */
+.ops-hud--history-open .ops-hud__drawer {
+  bottom: calc(102px + var(--ops-pad-y) + 142px);
+}
+
+/* Preserve each panel's own collapse + scroller inside the drawer. */
+.ops-hud__drawer .ops-panel__body {
   min-height: 0;
   overflow: hidden;
 }
 
-.ops-hud__bottomstack .ops-wo-list,
-.ops-hud__bottomstack .ops-crew-list {
+.ops-hud__drawer .ops-wo-list,
+.ops-hud__drawer .ops-crew-list {
   min-height: 0;
   max-height: 100%;
 }
 
-.ops-hud__bottomstack .ops-hud__ops-listwrap {
+.ops-hud__drawer .ops-hud__ops-listwrap {
   min-height: 0;
 }
 
-.ops-hud__bottomstack .ring2-sim__body {
+.ops-hud__drawer .ring2-sim__body {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
 }
 
-/* The SIMULATED watermark is a bottom-centre page stamp, not a column item:
+/* Drawer close × — last child of each panel header. */
+.ops-hud__drawer-close {
+  flex: 0 0 auto;
+  margin-left: auto;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: 1px solid var(--ops-border);
+  color: var(--ops-ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ops-hud__drawer-close:hover,
+.ops-hud__drawer-close:focus-visible {
+  border-color: var(--ops-amber-watch);
+  color: var(--ops-pale);
+  outline: none;
+}
+
+/* The SIMULATED watermark is a bottom-centre page stamp, not a drawer item:
  * fixed keeps it on the viewport centre axis now that its mount root is the
- * bottom-right stack. */
-.ops-hud__bottomstack .ring2-sim__watermark {
+ * right drawer. */
+.ops-hud__drawer .ring2-sim__watermark {
   position: fixed;
 }
 

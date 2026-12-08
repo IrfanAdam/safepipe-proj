@@ -1,19 +1,30 @@
 /* src/ring2/time/hud-time.css — 30-day history bar (Phase 03 UI lane).
- * Token-only (--ops-* / --sp-*). Top-centre, under the compass, so it never
- * covers the sector block (top-left), the view/overlay column (top-right),
- * the scale bar (bottom-centre) or the mix slider (bottom-right).
+ * Token-only (--ops-* / --sp-*). Docked BOTTOM-RIGHT as a card when open:
+ * its base sits on the SAT/TWIN mix bar's top edge (102px + --ops-pad-y, the
+ * same anchor the bottom-right stack grows from), so the sector block
+ * (top-left), the compass (top centre), the view/overlay column (top-right),
+ * the scale bar (bottom centre) and the system row (bottom-right) all stay
+ * clear. Width caps at 380px so the readings wrap instead of scrolling
+ * sideways; the card itself scrolls if its content outgrows the viewport.
  */
 
 .ops-hud__time {
   position: absolute;
-  top: 84px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(620px, calc(100% - 32px));
+  right: var(--ops-inset);
+  bottom: calc(102px + var(--ops-pad-y));
+  left: auto;
+  top: auto;
+  transform: none;
+  width: min(380px, calc(100% - 24px));
   box-sizing: border-box;
+  max-height: calc(100% - 220px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ops-border-strong) transparent;
   /* History is opt-in: the bottom-left ◷ button (hud-overlays.js) flips
-   * ops-hud--history-open on the HUD root. Hidden by default so the scene
-   * keeps its top-centre clear; the bar never moves when it appears. */
+   * ops-hud--history-open on the HUD root. Hidden by default; the card only
+   * paints (flex) when that class lands. */
   display: none;
   flex-direction: column;
   gap: 6px;
@@ -24,9 +35,23 @@
   font-family: var(--ops-font-mono);
   font-size: var(--ops-fs-sm);
   letter-spacing: 0.06em;
+  line-height: 1.4;
   pointer-events: auto;
+  z-index: calc(var(--ops-z-hud) + 2);
   --cut: var(--ops-cut-lg);
   clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
+}
+
+.ops-hud__time::-webkit-scrollbar {
+  width: 5px;
+}
+
+.ops-hud__time::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ops-hud__time::-webkit-scrollbar-thumb {
+  background: var(--ops-border-strong);
 }
 
 .ops-hud--history-open .ops-hud__time {
@@ -36,6 +61,7 @@
 .ops-hud__time-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--sp-spacing-sm);
 }
 
@@ -56,9 +82,11 @@
 
 .ops-hud__time-date {
   flex: 1 1 auto;
+  min-width: 0;
   font-size: var(--ops-fs-md);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.08em;
+  overflow-wrap: anywhere;
 }
 
 .ops-hud__time-live {
@@ -92,10 +120,12 @@
   cursor: pointer;
 }
 
+/* Rows wrap as whole readings (never mid-number): each row keeps its own
+ * line and the narrow card stacks them instead of clipping the last one. */
 .ops-hud__time-rows {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 0;
+  gap: 4px 0;
   font-size: var(--ops-fs-sm);
   font-variant-numeric: tabular-nums;
 }
@@ -103,7 +133,7 @@
 .ops-hud__time-row {
   white-space: nowrap;
   opacity: 0.85;
-  padding: 0 12px;
+  padding: 0 10px;
   border-left: 1px solid var(--ops-border);
 }
 

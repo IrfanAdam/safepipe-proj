@@ -258,6 +258,20 @@ let assetPanel = null;
 let assetHighlight = null;
 // Phase 05 ops layer: spatial markers/crews + the WO/crew HUD list.
 let opsLayer = null;
+/* Explicit OPS switch (hud-overlays.js broadcasts `ops3d:ops-toggle`). The
+ * switch is a force: true shows every marker regardless of zoom, false hides
+ * them; until it is touched the layer keeps its normal 12.8 gate. The flag is
+ * kept even when the layer has not mounted yet (hidden prewarm / late open),
+ * so the post-create call below can apply it. */
+let opsForced = false;
+try {
+  if (typeof window !== 'undefined') {
+    window.addEventListener('ops3d:ops-toggle', (event) => {
+      opsForced = !!event?.detail?.on;
+      try { opsLayer?.setActive?.(opsForced); } catch { /* layer is best-effort */ }
+    });
+  }
+} catch { /* listener is best-effort */ }
 let opsPanel = null;
 let opsSelection = emptyOpsState();
 let timeFeed = null;
@@ -662,11 +676,12 @@ function waitForTwinVisible(timeoutMs = 8000) {
  */
 async function initTwinUi() {
   const root = (el && el.querySelector('.ops-hud')) || el;
-  /* Bottom-right overlay column (OPS, APPROVAL, SIMULATION). ONE out-of-flow
-   * stack owned by the HUD so the three panels share a single right/bottom
-   * anchor above the SAT/TWIN mix slider; fall back to the root element when
-   * the HUD (or an older build of it) has no stack. */
-  const bottomStack = hudRef?.els?.bottomStack || root;
+  /* Right drawer host (OPS, APPROVAL, SIMULATION). ONE absolute child of the
+   * HUD so the three panels share the right edge above the SAT/TWIN mix
+   * slider and only the selected one shows; fall back to the root element
+   * when the HUD (or an older build of it) has no drawer. */
+  const drawerHost = hudRef?.els?.drawer || root;
+  const drawer = hudRef?.drawer ?? null;
   const registry = await ensureRegistry();
 
   /* Asset focus needs to get closer than the twin's 1.5 km orbit floor, so
@@ -713,7 +728,10 @@ async function initTwinUi() {
    * start the ops vectors, crew ticks or road graph — they belong to the
    * visible site view. Wait for the first painted frame, then mount. */
   if (registry) {
-    try { await waitForTwinVisible(); } catch { /* visibility probe is best-effort */ }
+    /* Bounded long wait (300 s): a twin opened later (deep link, parked tab
+     * restored) must still mount the layer. On timeout the gate marker below
+     * records the honest skip and the layer stays unmounted. */
+    try { await waitForTwinVisible(300000); } catch { /* visibility probe is best-effort */ }
     if (!twinOverlayPaints()) {
       try { (window.__ring2opsGate = { mounted: false, reason: 'hidden-prewarm' }); } catch { /* probe cosmetic */ }
       return;
@@ -731,17 +749,21 @@ async function initTwinUi() {
         onWorkOrder: (wo, record) => selectWorkOrder(wo, record, { focus: true }),
         onCrew: (state) => selectCrew(state),
       });
+      /* A switch press before the layer mounted (hidden prewarm, late open)
+       * still wins: apply the kept force now. */
+      if (opsForced) opsLayer.setActive(true);
     } catch (err) {
       // eslint-disable-next-line no-console
       console.warn('[ring2] ops layer unavailable:', err?.message ?? err);
     }
     try {
-      opsPanel = mountOpsPanel(bottomStack, {
+      opsPanel = mountOpsPanel(drawerHost, {
         registry,
         onWorkOrder: (wo, record) => selectWorkOrder(wo, record, { focus: true }),
         onCrew: (state) => selectCrew(state),
         getCrewStates: () => opsLayer?.crewStates?.() ?? [],
       });
+      drawer?.attach?.('ops', opsPanel?.els?.panel);
     } catch (err) {
       // eslint-disable-next-line no-console
       console.warn('[ring2] ops panel unavailable:', err?.message ?? err);
@@ -751,7 +773,7 @@ async function initTwinUi() {
   // ---- Phase 05 Task 29: approval-gated actions + audit -------------------
   try {
     opsPipeline = createActionPipeline({ workOrders: WORK_ORDERS, registry });
-    actionsPanel = mountActionsPanel(bottomStack, {
+    actionsPanel = mountActionsPanel(drawerHost, {
       pipeline: opsPipeline,
       onEvent: ({ phase, ok }) => {
         if (!soundRef) return;
@@ -769,6 +791,7 @@ async function initTwinUi() {
         }
       },
     });
+    drawer?.attach?.('approval', actionsPanel?.els?.panel);
   } catch (err) {
     // eslint-disable-next-line no-console
     console.warn('[ring2] action pipeline unavailable:', err?.message ?? err);
@@ -1362,7 +1385,7 @@ async function boot() {
   } catch { /* hud chrome never breaks boot */ }
 
   /* Shared handle: initTwinUi (async, fires after this) mounts the three
-   * bottom-right overlays into hud.els.bottomStack. */
+   * right-drawer overlays into hud.els.drawer. */
   hudRef = hud;
 
   /* Live chrome (Phase 02 Lane F): the compass needle + scale bar follow the
@@ -4136,7 +4159,8 @@ async function boot() {
     }
   };
   try {
-    mountSim(hudRef?.els?.bottomStack || el, { sampleBase: (x, z) => sampleH(x, z) * VEX, scene: twin.scene });
+    const sim = mountSim(hudRef?.els?.drawer || el, { sampleBase: (x, z) => sampleH(x, z) * VEX, scene: twin.scene });
+    hudRef?.drawer?.attach?.('sim', sim?.hud?.els?.panel);
   } catch { /* sim HUD never breaks boot */ }
   initTwinUi().catch((err) => {
     // eslint-disable-next-line no-console

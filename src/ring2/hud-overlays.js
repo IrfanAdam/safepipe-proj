@@ -5,6 +5,13 @@
  * FULLSCREEN (real) cluster. Single-popover manager: at most one of
  * legend / help / menu / cam open; Esc closes.
  *
+ * Bottom-left OPS switch: the fourth button in the ?/▣/◷ row toggles the
+ * `ops-hud--ops-on` root class + aria-pressed and emits
+ * `ops3d:ops-toggle` with `{ detail: { on } }`. It owns no layer — main
+ * listens and calls opsLayer.setActive(on) — and, like ◷ history, it is
+ * NOT a popover (the single-popover manager never sees it). Active ink/edge
+ * come from the amber tokens; no raw values.
+ *
  * REAL vs UI-only (no twin backend exists in Ring-2 yet):
  * - REAL: fullscreen (requestFullscreen/exitFullscreen + label swap),
  *   VIEW buttons (click → onLevel(name) + active class), popover
@@ -18,8 +25,9 @@
  * token-only hud.css (+ design-system/ops-tokens.css) styles this lane
  * with zero new CSS. Styling discipline: classes + var(--ops-*) tokens
  * only. The one geometry v1 carries inline (legend toggle offset 42px)
- * is expressed here as a token calc — no raw hex/px anywhere in this
- * file. Host page must load ops-tokens.css + hud.css (CSS lane owns that).
+ * is expressed here as a token calc — no raw hex anywhere; the sole px
+ * values live in the injected OPS chrome rule (border/padding, like CSS).
+ * Host page must load ops-tokens.css + hud.css (CSS lane owns that).
  * [plan:2026-10-11_202541-ops3d-v3-realworld-iteration.md#phase-00]
  */
 
@@ -82,6 +90,41 @@ const fstopFmt = (v) => `ƒ/${FSTOPS[Math.round(v)] ?? v}`;
  * equivalent — no raw px. */
 const LEGEND_BTN_OFFSET = 'calc(var(--ops-inset) + var(--ops-cut-lg) + var(--ops-cut-sm))';
 
+/* OPS toggle active ink/edge — token-only (amber = watch); no raw values. */
+const OPS_ACTIVE_EDGE = 'var(--ops-amber-watch)';
+const OPS_ACTIVE_INK = 'var(--ops-amber)';
+
+/* Base chrome comes from .ops-hud__help-btn, but actions.css also owns the
+ * bare .ops-hud__ops-btn name for the approval rows (later in the bundle), so
+ * it would strip the panel fill and padding off our switch. This row-scoped
+ * rule (higher specificity) restores the shared chrome and carries the
+ * active amber edge/ink — tokens only, no raw colours. */
+const OPS_STYLE_ID = 'ops-hud-ops-toggle-style';
+function ensureOpsStyle() {
+  if (typeof document === 'undefined' || !document.head) return;
+  if (document.getElementById(OPS_STYLE_ID)) return;
+  const style = el('style');
+  style.id = OPS_STYLE_ID;
+  style.textContent = [
+    '.ops-hud__help--row .ops-hud__ops-btn {',
+    '  background: var(--ops-panel);',
+    '  border: 1px solid var(--ops-border-strong);',
+    '  padding: 5px var(--ops-pad-x);',
+    '  flex: 0 1 auto;',
+    '  font: inherit;',
+    '  font-size: inherit;',
+    '  line-height: inherit;',
+    '  letter-spacing: inherit;',
+    '  white-space: nowrap;',
+    '}',
+    `.ops-hud__help--row .ops-hud__ops-btn[aria-pressed="true"] {`,
+    `  border-color: ${OPS_ACTIVE_EDGE};`,
+    `  color: ${OPS_ACTIVE_INK};`,
+    '}',
+  ].join('\n');
+  document.head.appendChild(style);
+}
+
 /* buildOverlays(root, { container, onLevel, onMute, getMuted }) → { els, closePopovers, dispose }.
  * root: the .ops-hud container (or any element) to append into.
  * container: fullscreen target (defaults to root's parent); may be null
@@ -140,6 +183,29 @@ export function buildOverlays(root, opts = {}) {
   };
   historyBtn.addEventListener('click', () => setHistory(!historyOpen));
   legendWrap.appendChild(historyBtn);
+
+  /* OPS switch (bottom-left, after ▣ and ◷): flips every operations marker
+   * in twin mode. This module must not import the ops layer, so the button
+   * owns only UI state (root class + aria-pressed) and broadcasts intent on
+   * `ops3d:ops-toggle`; main wires that to opsLayer.setActive(on). Like ◷,
+   * it is a visibility switch, not a popover. */
+  let opsOn = false;
+  ensureOpsStyle();
+  const opsBtn = el('button', 'ops-hud__help-btn ops-hud__ops-btn', 'OPS');
+  opsBtn.type = 'button';
+  opsBtn.setAttribute('data-testid', 'ops-toggle');
+  opsBtn.setAttribute('aria-pressed', 'false');
+  opsBtn.title = 'Toggle operations markers in twin mode';
+  opsBtn.setAttribute('aria-label', 'Toggle operations markers in twin mode');
+  const setOps = (v) => {
+    opsOn = v;
+    root.classList.toggle('ops-hud--ops-on', v);
+    opsBtn.classList.toggle('ops-hud__ops-btn--active', v);
+    opsBtn.setAttribute('aria-pressed', v ? 'true' : 'false');
+    window.dispatchEvent(new CustomEvent('ops3d:ops-toggle', { detail: { on: v } }));
+  };
+  opsBtn.addEventListener('click', () => setOps(!opsOn));
+  legendWrap.appendChild(opsBtn);
 
   // — Bottom-left ? help + shortcuts popover (static) —
   const help = el('div', 'ops-hud__help');
@@ -412,6 +478,7 @@ export function buildOverlays(root, opts = {}) {
     legendWrap,
     legendBtn,
     historyBtn,
+    opsBtn,
     help,
     helpPanel,
     helpBtn,
