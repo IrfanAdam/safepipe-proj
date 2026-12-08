@@ -160,7 +160,13 @@ test('default row focus goes through __ring2 ops.select with {focus:true}', () =
 test('drawer CSS fills 380 px host and scrolls the incident list, token-only', () => {
   assert.match(simCss, /\.ring2-sim\.ops-hud__drawer-panel\s*\{[^}]*width:\s*100%/);
   assert.match(simCss, /\.ring2-sim__incidents\s*\{[^}]*overflow-y:\s*auto/);
-  assert.match(simCss, /\.ring2-sim__incidents\s*\{[^}]*max-height:\s*132px/);
+  assert.match(simCss, /\.ring2-sim__incidents\s*\{[^}]*max-height:\s*176px/);
+  assert.match(simCss, /\.ring2-sim__incidents\s*\{[^}]*padding-right:\s*2px/);
+  // Summary wraps instead of clipping: five incident rows and the full
+  // "ASSET PEAK …" phrase must be readable at 380 px.
+  assert.match(simCss, /\.ring2-sim__summary\s*\{[^}]*white-space:\s*normal/);
+  assert.match(simCss, /\.ring2-sim__summary\s*\{[^}]*overflow-wrap:\s*anywhere/);
+  assert.doesNotMatch(simCss, /\.ring2-sim__summary\s*\{[^}]*text-overflow:\s*ellipsis/);
   assert.match(simCss, /\.ring2-sim__chip--critical\s*\{\s*color:\s*var\(--ops-red-critical\)/);
   assert.match(simCss, /\.ring2-sim__chip--watch\s*\{\s*color:\s*var\(--ops-amber-watch\)/);
   assert.doesNotMatch(simCss, /#[0-9a-f]{3,8}\b/i, 'sim.css must stay token-only');

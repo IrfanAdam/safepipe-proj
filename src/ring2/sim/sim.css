@@ -294,9 +294,11 @@
   color: var(--ops-pale);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.06em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .ring2-sim__summary[data-severity="critical"] {
@@ -345,7 +347,8 @@
   flex-direction: column;
   gap: 3px;
   min-height: 0;
-  max-height: 132px;
+  max-height: 176px;
+  padding-right: 2px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
