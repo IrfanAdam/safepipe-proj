@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-08T10:58:18.400Z",
+  "generated": "2026-12-08T11:23:46.434Z",
   "plans": [
     "2026-10-05_150017-safepipe-domain-logic.md",
     "2026-10-05_150017-safepipe-ds-extraction.md",
@@ -21,6 +21,24 @@
     "2026-12-07_134600-changelog-ds-parity.md"
   ],
   "commits": [
+    {
+      "sha": "65ead56",
+      "full": "65ead56c1c31dca79a1ed32c80509c999bb42b8d",
+      "date": "2026-12-08",
+      "time": "16:53",
+      "subject": "fix(ops): expand drawer panel on first open [plan:2026-10-13_233337-ops3d-twin-work.md#phase-05]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-05"
+    },
+    {
+      "sha": "9c16df8",
+      "full": "9c16df8737626c968ef515f8d97492ad6d8c1f58",
+      "date": "2026-12-08",
+      "time": "16:28",
+      "subject": "feat(ops): drawers, history dock, ops toggle [plan:2026-10-13_233337-ops3d-twin-work.md#phase-05]",
+      "plan": "2026-10-13_233337-ops3d-twin-work.md",
+      "anchor": "phase-05"
+    },
     {
       "sha": "9fd3582",
       "full": "9fd3582b3468530cab50faf99e64d6ccb2ccb239",
@@ -7879,16 +7897,5 @@
       "anchor": "phase-4"
     }
   ],
-  "wip": [
-    "src/ops3d/hud.css",
-    "src/ring2/hud-overlays.js",
-    "src/ring2/hud.js",
-    "src/ring2/main.js",
-    "src/ring2/time/hud-time.css",
-    "tests/helpers/panel-fake-dom.mjs",
-    "tests/ring2-hud-bottomstack.test.js",
-    "tests/ring2-hud-time-position.test.js",
-    "tests/ring2-ops-toggle.test.js",
-    "tests/ring2-ops-toggle-wiring.test.js"
-  ]
+  "wip": []
 }

@@ -29,6 +29,15 @@ const DRAWER_TABS = [
   ['sim', 'SIM', 'SIMULATION', '.ring2-sim__head'],
 ];
 
+/* Each panel ships its own expand control. The drawer's first open clicks it
+ * once so the owner sees content, not just a header. Later opens respect
+ * whatever collapsed state the owner left behind. */
+const DRAWER_EXPANDERS = {
+  ops: 'ops-panel__toggle',
+  approval: 'ops-hud__ops-collapse',
+  sim: 'ring2-sim__toggle',
+};
+
 /* Tiny class walker: the test DOM mirrors the browser enough for traversal
  * but does not always implement querySelector, so prefer it when present. */
 function findByClass(root, cls) {
@@ -89,11 +98,35 @@ export function buildRingHud(container, cbs = {}) {
   root.appendChild(drawerRail);
 
   const drawerTabs = {};
+  const drawerPanels = new Map();
+  const expandedOnce = new Set();
   let drawerOpen = null;
+
+  /* Owner expectation: opening a rail tab must reveal panel CONTENT. Each
+   * panel mounts collapsed to a header, so the first open clicks that panel's
+   * own expander once. If the owner collapses it afterwards, the key is
+   * already in `expandedOnce`, so close/reopen keeps their choice. */
+  const expandOnFirstOpen = (key) => {
+    if (expandedOnce.has(key)) return false;
+    const panel = drawerPanels.get(key);
+    const cls = DRAWER_EXPANDERS[key];
+    if (!panel || !cls) return false;
+    const toggle = findByClass(panel, cls);
+    if (!toggle || typeof toggle.click !== 'function') return false;
+    expandedOnce.add(key);
+    const alreadyOpen = typeof toggle.getAttribute === 'function'
+      && toggle.getAttribute('aria-expanded') === 'true';
+    if (!alreadyOpen) toggle.click();
+    return true;
+  };
+
   const setDrawerOpen = (name) => {
     const next = name && drawerTabs[name] ? name : null;
     drawerOpen = next;
     drawer.dataset.open = next ?? '';
+    if (next) {
+      try { expandOnFirstOpen(next); } catch { /* expansion must never break the drawer */ }
+    }
     for (const [key, tab] of Object.entries(drawerTabs)) {
       const active = key === next;
       tab.classList.toggle('ops-hud__drawer-tab--active', active);
@@ -125,6 +158,7 @@ export function buildRingHud(container, cbs = {}) {
     node.dataset.drawer = name;
     const owner = node.parentElement ?? node.parent ?? null;
     if (owner !== drawer) drawer.appendChild(node);
+    drawerPanels.set(name, node);
     if (!attached.has(node)) {
       attached.add(node);
       const head = findByClass(node, headSelector.slice(1));

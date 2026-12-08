@@ -218,6 +218,89 @@ test('drawer children are de-floated, shown only by the matching data-open', () 
   }
 });
 
+/* --------------- 2b. first open reveals panel content ---------------- */
+
+test('first open of each tab expands that panel, showing its rows', () => {
+  const { hud } = buildHud();
+  const { ops, approval, sim } = mountAll(hud);
+
+  assert.equal(ops.isCollapsed(), true, 'OPS still mounts collapsed');
+  assert.equal(approval.isCollapsed(), true, 'APPROVAL still mounts collapsed');
+  assert.equal(sim.isCollapsed(), true, 'SIM still mounts collapsed');
+
+  hud.els.drawerTabs.ops.click();
+  assert.equal(hud.els.drawer.dataset.open, 'ops');
+  assert.equal(ops.isCollapsed(), false, 'first OPS open expands the panel');
+  assert.equal(ops.els.toggle.textContent, '–');
+  assert.equal(ops.els.toggle.attributes['aria-expanded'], 'true');
+  assert.ok(ops.els.list.children.length > 0, 'WO rows are visible');
+  assert.equal(ops.els.crewList.children.length, 3, 'crew rows are visible');
+
+  hud.els.drawerTabs.approval.click();
+  assert.equal(approval.isCollapsed(), false, 'first APPROVAL open expands the panel');
+  assert.ok(approval.els.list.children.length > 0, 'approval queue is visible');
+
+  hud.els.drawerTabs.sim.click();
+  assert.equal(sim.isCollapsed(), false, 'first SIM open expands the panel');
+  assert.ok(sim.els.buttons.size > 0, 'sim controls are visible');
+  hud.dispose();
+});
+
+test('a manual collapse survives close and reopen for every tab', () => {
+  const { hud } = buildHud();
+  const { ops, approval, sim } = mountAll(hud);
+  const cases = [['ops', ops], ['approval', approval], ['sim', sim]];
+
+  for (const [key, panel] of cases) {
+    hud.els.drawerTabs[key].click();
+    assert.equal(panel.isCollapsed(), false, `${key}: auto-expanded on first open`);
+    panel.setCollapsed(true); // the owner collapses it
+    hud.drawer.close();
+    assert.equal(hud.els.drawer.dataset.open, '', `${key}: closed`);
+
+    hud.els.drawerTabs[key].click();
+    assert.equal(hud.els.drawer.dataset.open, key, `${key}: reopened`);
+    assert.equal(panel.isCollapsed(), true, `${key}: user collapse is preserved`);
+    hud.drawer.close();
+  }
+  hud.dispose();
+});
+
+test('close × still clears state after the auto-expand', () => {
+  const { hud } = buildHud();
+  const { ops } = mountAll(hud);
+  hud.els.drawerTabs.ops.click();
+  assert.equal(ops.isCollapsed(), false);
+
+  const close = find(ops.els.panel, byTestId('drawer-close'));
+  close.click();
+  assert.equal(hud.els.drawer.dataset.open, '', '× closes the drawer');
+  assert.equal(hud.els.drawerTabs.ops.attributes['aria-expanded'], 'false');
+  assert.equal(globalThis.document.activeElement, hud.els.drawerTabs.ops,
+    'focus returns to the rail tab');
+  assert.equal(ops.isCollapsed(), false, 'closing does not re-collapse the panel');
+  hud.dispose();
+});
+
+test('missing panel or toggle never throws and does not burn the first open', () => {
+  const { hud } = buildHud();
+  assert.doesNotThrow(() => hud.els.drawerTabs.ops.click());
+  assert.equal(hud.els.drawer.dataset.open, 'ops', 'drawer still opens without a panel');
+
+  const bare = new FakeEl('div');
+  bare.className = 'ops-panel';
+  hud.drawer.attach('ops', bare);
+  assert.doesNotThrow(() => hud.drawer.close());
+  assert.doesNotThrow(() => hud.els.drawerTabs.ops.click());
+
+  const { ops } = mountAll(hud);
+  hud.drawer.close();
+  hud.els.drawerTabs.ops.click();
+  assert.equal(ops.isCollapsed(), false,
+    'a later real panel still auto-expands because the bare one had no toggle');
+  hud.dispose();
+});
+
 /* ---------------------- 3. history toggle (unchanged) ------------------ */
 
 test('◷ history button sits beside ▣ and toggles the root class + aria', () => {
