@@ -424,6 +424,12 @@
 }
 
 .ops-hud__drawer .ring2-sim__incidents {
-  max-height: min(140px, 20vh);
+  max-height: 176px;
+  flex: 0 0 auto;
+}
+
+.ops-hud__drawer .ring2-sim__incident {
+  padding-top: 1px;
+  padding-bottom: 1px;
 }
 
